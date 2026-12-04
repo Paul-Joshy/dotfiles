@@ -4,3 +4,4 @@ set -eu
 "$HOME/.local/bin/skyland" theme set "$HOME/.cache/wal/skyland.css" >/dev/null 2>&1 || true
 killall -USR1 kitty >/dev/null 2>&1 || true
 skylandbar --reload "$HOME/.config/skylandbar/skylandbar.toml" >/dev/null 2>&1 || true
+"$HOME/.config/wal/scripts/browsers" >/dev/null 2>&1 || true

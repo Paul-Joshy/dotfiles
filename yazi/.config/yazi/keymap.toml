@@ -18,5 +18,8 @@ on   = "o"
 run  = "open"
 desc = "Open the selected file"
 
-
+[[mgr.prepend_keymap]]
+on   = "<C-p>"
+run  = 'shell -- "$HOME/.local/bin/qlpeek" %s'
+desc = "Preview with macOS Quick Look (animated)"
 

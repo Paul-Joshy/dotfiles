@@ -294,7 +294,40 @@ hover = { background.color = "${hover}", background.drawing = true }
 background = { color = "0x00000000", height = 30, corner_radius = "concentric" }
 
 [[item]]
+name = "claude"
+position = "right"
+icon = "󰚩"
+label = { string = "—", padding_left = 3 }
+update_freq = 60
+script = '''
+# the usage endpoint rate-limits hard (429 after ~2 calls/minute), so gate
+# the fetch with a min-gap timestamp; the item ticks every 60s which also
+# makes the label appear quickly after a bar restart
+cache="$HOME/.cache/skylandbar-claude.ts"
+now=$(date +%s); last=$(cat "$cache" 2>/dev/null || echo 0)
+[ $((now - last)) -ge 240 ] || exit 0
+TOK=$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null \
+  | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["claudeAiOauth"]["accessToken"])' 2>/dev/null)
+[ -n "$TOK" ] || exit 0
+usage=$(curl -sf -m 10 -H "Authorization: Bearer $TOK" https://api.anthropic.com/api/oauth/usage 2>/dev/null)
+[ -n "$usage" ] || { skylandbar --set "$NAME" label="—"; exit 0; }
+pcts=$(printf '%s' "$usage" | /usr/bin/python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+print("%.0f %.0f" % (d["five_hour"]["utilization"], d["seven_day"]["utilization"]))
+')
+[ -n "$pcts" ] || { skylandbar --set "$NAME" label="—"; exit 0; }
+date +%s > "$cache"
+five=${pcts%% *}; week=${pcts##* }
+color="${green}"; [ "$five" -ge 60 ] 2>/dev/null && color="${orange}"; [ "$five" -ge 85 ] 2>/dev/null && color="${red}"
+skylandbar --set "$NAME" label="5h ${five}% · 7d ${week}%" label.color="$color"
+'''
+click_script = 'open "https://claude.ai/settings/usage"'
+hover = { background.color = "${hover}", background.drawing = true }
+background = { color = "0x00000000", height = 30, corner_radius = "concentric" }
+
+[[item]]
 type = "bracket"
 name = "status.glass"
-members = ["volume", "wifi", "whatsapp.about", "disk", "clock"]
+members = ["volume", "wifi", "whatsapp.about", "disk", "claude", "clock"]
 background = { glass = "regular", color = "${glass_tint}", height = 38, corner_radius = 0, drawing = true, padding_left = 4, padding_right = 4 }

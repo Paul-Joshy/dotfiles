@@ -47,14 +47,10 @@ vim.pack.add({
   { src = "https://github.com/mason-org/mason.nvim" },
   { src = "https://github.com/mason-org/mason-lspconfig.nvim" },
   { src = "https://github.com/saghen/blink.cmp", version = vim.version.range("1.x") },
-  { src = "https://github.com/nvim-lua/plenary.nvim" },
   { src = "https://github.com/nvim-telescope/telescope.nvim" },
-  { src = "https://github.com/nvim-tree/nvim-web-devicons" },
   { src = "https://github.com/junegunn/limelight.vim" },
   { src = "https://github.com/folke/zen-mode.nvim" },
   { src = "https://github.com/preservim/vim-pencil" },
-  { src = "https://github.com/MeanderingProgrammer/render-markdown.nvim" },
-  { src = "https://github.com/nvim-mini/mini.nvim" },
   { src = "https://github.com/catgoose/nvim-colorizer.lua" },
   { src = "https://github.com/stevearc/oil.nvim" },
   { src = "https://github.com/tpope/vim-surround" },
@@ -102,6 +98,11 @@ require('lualine').setup({
 
 -- Treesitter
 require("nvim-treesitter").setup({})
+-- Installs any missing parsers in the background (needs the tree-sitter CLI)
+require("nvim-treesitter").install({
+  "lua", "python", "javascript", "typescript", "tsx", "html", "css", "json",
+  "bash", "markdown", "markdown_inline", "go", "yaml", "toml",
+})
 vim.api.nvim_create_autocmd("FileType", {
   pattern = { "lua", "python", "javascript", "typescript", "typescriptreact", "javascriptreact", "html", "css", "json", "bash", "sh", "markdown", "go", "yaml", "toml" },
   callback = function(args)
@@ -159,13 +160,12 @@ vim.api.nvim_create_autocmd("LspAttach", {
       vim.keymap.set(mode, lhs, rhs, { buffer = bufnr, silent = true, desc = desc })
     end
     map("n", "gd", vim.lsp.buf.definition, "Go to definition")
-    map("n", "gr", vim.lsp.buf.references, "Find references")
     map("n", "K", vim.lsp.buf.hover, "Hover")
     map("n", "<leader>ca", vim.lsp.buf.code_action, "Code action")
     map("n", "<leader>rn", vim.lsp.buf.rename, "Rename")
     map("n", "<leader>d", vim.diagnostic.open_float, "Diagnostics")
-    map("n", "[d", vim.diagnostic.goto_prev, "Prev diagnostic")
-    map("n", "]d", vim.diagnostic.goto_next, "Next diagnostic")
+    map("n", "[d", function() vim.diagnostic.jump({ count = -1, float = true }) end, "Prev diagnostic")
+    map("n", "]d", function() vim.diagnostic.jump({ count = 1, float = true }) end, "Next diagnostic")
   end,
 })
 
@@ -173,7 +173,12 @@ vim.api.nvim_create_autocmd("LspAttach", {
 require("blink.cmp").setup({
   keymap = { preset = "default" },
   appearance = { nerd_font_variant = "mono" },
-  completion = { documentation = { auto_show = true } },
+  completion = {
+    -- Only show the menu when asked: <C-space> opens it, <C-n>/<C-p> move,
+    -- <C-y> accepts, <C-e> closes.
+    menu = { auto_show = false },
+    documentation = { auto_show = true },
+  },
   sources = { default = { "lsp", "path", "snippets", "buffer" } },
 })
 
@@ -195,7 +200,7 @@ vim.keymap.set("n", "<leader>fb", tb.current_buffer_fuzzy_find, { desc = "Buffer
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>", { desc = "Clear search" })
 vim.keymap.set("n", "<leader>w", "<cmd>write<CR>", { desc = "Save" })
 vim.keymap.set("n", "<leader>q", "<cmd>quit<CR>", { desc = "Quit" })
-vim.keymap.set("n", "<leader>e", "<cmd>Explore<CR>", { desc = "Explorer" })
+vim.keymap.set("n", "<leader>e", "<cmd>Oil<CR>", { desc = "Explorer" })
 
 -- Window navigation
 vim.keymap.set("n", "<C-h>", "<C-w>h", { desc = "Left window" })
@@ -312,7 +317,6 @@ if vim.fn.isdirectory(undodir) == 0 then
   vim.fn.mkdir(undodir, 'p')
 end
 vim.opt.undodir = undodir
-vim.opt.undofile = true
 vim.opt.undolevels = 10000
 vim.opt.undoreload = 10000
 

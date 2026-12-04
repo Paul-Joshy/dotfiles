@@ -60,6 +60,10 @@ persistent-workspaces = ["1", "2", "3", "4", "5", "6"]
 # See: https://nikitabobko.github.io/AeroSpace/commands#mode
 on-mode-changed = []
 
+# Hover focus is safe with the float rules below: floating windows only
+# exist on workspaces explicitly switched to floating layout (see
+# ~/.cache/skyland/layout-mode) and in the scratchpad workspace, so a
+# hovered window can never be raised over a tiled one.
 focus-follows-mouse.enabled = true
 
 
@@ -87,10 +91,21 @@ gaps.outer.right =      10
 # 'main' binding mode must be always presented
 # Fallback value (if you omit the key): mode.main.binding = {}
 
+# Floating windows (scratchpads such as alt-minus kitty, and 'layout floating'
+# on a tile) open centered at this % of the screen.
+floating-center-percent = 70
+
 # Terminal windows stay on the workspace where they are opened.
 [[on-window-detected]]
 if.app-id = 'com.googlecode.iterm2'
 run = 'exec-and-forget $HOME/.config/skyland/float-new-window.sh'
+
+# Floating kitty (alt-minus): its window is opened with the fixed title
+# 'kitty-float', so float it. Must come before the general kitty rule.
+[[on-window-detected]]
+if.app-id = 'net.kovidgoyal.kitty'
+if.window-title-regex-substring = '^kitty-float$'
+run = 'layout floating'
 
 [[on-window-detected]]
 if.app-id = 'net.kovidgoyal.kitty'
@@ -104,12 +119,8 @@ run = 'exec-and-forget $HOME/.config/skyland/float-new-window.sh'
 if.app-id = 'com.mitchellh.ghostty'
 run = 'exec-and-forget $HOME/.config/skyland/float-new-window.sh'
 
-[[on-window-detected]]
-if = 'true'
-check-further-callbacks = true
-run = 'move-node-to-workspace 1'
-
-# Keep browsers together; each app-specific callback runs after the catch-all above.
+# Keep browsers together. Apps without a per-app rule below open on
+# whatever workspace is currently active.
 [[on-window-detected]]
 if.app-id = 'app.zen-browser.zen'
 check-further-callbacks = true
@@ -198,15 +209,24 @@ run = 'exec-and-forget $HOME/.config/skyland/float-new-window.sh'
     alt-shift-l = 'move right'
 
     # See: https://nikitabobko.github.io/AeroSpace/commands#resize
-    alt-minus = 'scratchpad toggle iterm2 --app com.googlecode.iterm2'
+    alt-minus = 'exec-and-forget $HOME/.config/skyland/kitty-float.sh'  # toggle floating kitty
     alt-shift-minus = 'resize smart -50'
     alt-equal = 'resize smart +50'
 
     # App launches
     alt-b = 'exec-and-forget open -a "Brave Browser"'
     alt-z = 'exec-and-forget open -a "Zen"'
-    alt-enter = 'exec-and-forget open -a "kitty"'
+    alt-s = 'exec-and-forget open -a "Safari"'
+    # Floating browser windows, toggled like alt-minus kitty (see float-toggle.sh)
+    alt-shift-b = '''exec-and-forget $HOME/.config/skyland/float-toggle.sh brave com.brave.Browser open -na "Brave Browser" --args --new-window'''
+    alt-shift-z = '''exec-and-forget $HOME/.config/skyland/float-toggle.sh zen app.zen-browser.zen /Applications/Zen.app/Contents/MacOS/zen --new-window'''
+    alt-shift-s = '''exec-and-forget $HOME/.config/skyland/float-toggle.sh safari com.apple.Safari osascript -e 'tell application "Safari" to make new document' '''
+    alt-enter = 'exec-and-forget $HOME/.local/bin/skyland term'  # new tiled kitty window
     alt-shift-space = 'exec-and-forget open -a "Terminal"'
+
+    # Toggle hover focus (and show a notification); useful if a floating
+    # window ever jumps in front of a tiled one
+    alt-shift-o = 'exec-and-forget $HOME/.config/skyland/toggle-ffm.sh'
 
     # Skyland Cyberdeck
     alt-d = 'exec-and-forget skyland-cyberdeck launcher'
@@ -316,3 +336,7 @@ enabled = true
 preset = 'hyprland'
 
 # alt-enter = 'exec-and-forget open -n /Applications/kitty.app'
+
+# Terminal used by 'skyland term' (alt-enter): opens a new kitty window each time.
+[terminal]
+app = 'kitty'
