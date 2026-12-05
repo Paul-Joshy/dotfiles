@@ -74,14 +74,14 @@ Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (
 | `SPC o c` | Show Claude for this project, starting it if needed |
 | `SPC C` (or `C-c c`) then `r` / `o` / `x` / `t` / `m` | Send region or buffer / send this file / ask with file and line / toggle the panel / all commands |
 | `SPC f z` / `SPC f Z` | Pick a frequent directory (zoxide), then a file in it / open it as an editable list. Directories opened in Emacs are added to zoxide, so `z` in the shell knows them too |
-| `SPC n w` then `n` / `d` / `m` | Blog: new post / new private draft / move this draft into `posts/` |
+| `SPC n w` then `n` / `N` / `d` / `m` | Website: new blog post / new page anywhere (e.g. `notes/recipes`) / new private draft / move this draft into `posts/` |
 | `SPC n w` then `v` / `p` / `o` | Blog: preview on localhost / publish (build, commit, push) / open the live site. Saving any post in `posts/` also publishes; drafts never do |
 | `-` | Open this file's directory as an editable list; in a directory, go up |
 | `RET` | Open the file or directory at point |
 | `dd` / `o` | Mark for deletion / new file (end with `/` for a directory) |
 | `:w` / `C-c C-k` / `q` | Apply renames, moves and deletions / discard / close |
 
-The blog lives in `~/blog`: `posts/index.org` is the home page you write (keep its `#+INCLUDE` line, which adds the generated post list), Org files under `posts/` (folders become sections) are published to https://accapaula.neocities.org/posts/, merged with the scrapbook's old blog (only the `posts/` folder of the Neocities site is ever touched; `neocities-sync.rb` does the upload), `drafts/` is never pushed, and the built site goes to `docs/` for GitHub Pages, with an RSS feed at `/rss.xml`.
+The whole website (https://accapaula.neocities.org) lives in `~/blog/site/` as Org: `page.org` becomes `/page.html`, `folder/index.org` becomes `/folder/`, at any depth. Anything that isn't Org (images, CSS, hand-written HTML pages with scripts) is published as it is. `site/posts/` is the blog, with dated posts, a generated list and an RSS feed. `drafts/` is never pushed. Saving any page publishes; the upload (`neocities-sync.rb --root`) refuses to delete more than 10 files at once.
 
 Every post gets a standard footer automatically (older and newer posts, a closing line, the date). Change any part from the post itself with a keyword line; leave it out to keep the default:
 
@@ -90,7 +90,9 @@ Every post gets a standard footer automatically (older and newer posts, a closin
 | `#+back: Thanks for reading! Tap here to go [[/][back home]].` | The closing line. With a link in it, used as written; without one, the whole line links to `#+back_url`. `none` hides it |
 | `#+back_url: /` | Where a plain `#+back` line points (default: the post list) |
 | `#+older:` / `#+newer:` | Replace the automatic older/newer link with your own (an Org link), or `none` |
-| `#+nav: none` | No links at the top of the page |
+| `#+nav: none` or `show` | Links at the top (posts show them, other pages don't) |
+| `#+tab:` | Browser tab text, when it should differ from the title |
+| `#+redirect_from: /old.html` | Old addresses that should send visitors here |
 | `#+unlisted: t` | Published, but not in the post list or the feed |
 
 Links starting with `/` point at the site root, e.g. `[[/][home]]`.

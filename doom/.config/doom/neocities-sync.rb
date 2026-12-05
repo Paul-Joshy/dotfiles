@@ -1,10 +1,12 @@
 #!/opt/homebrew/opt/ruby/bin/ruby
-# neocities-sync.rb LOCAL_DIR REMOTE_DIR [--dry-run]
+# neocities-sync.rb LOCAL_DIR (REMOTE_DIR | --root) [--dry-run] [--max-delete N]
 #
-# Mirror LOCAL_DIR into REMOTE_DIR on your Neocities site: upload new and
-# changed files, delete files under REMOTE_DIR that no longer exist locally.
-# Nothing outside REMOTE_DIR is ever touched, and REMOTE_DIR can't be the site
-# root, so the rest of the site is safe. Used by the blog's publish step.
+# Mirror LOCAL_DIR onto your Neocities site: upload new and changed files,
+# delete files that no longer exist locally.
+#   REMOTE_DIR   mirror into that folder only; nothing outside it is touched
+#   --root       mirror the whole site (LOCAL_DIR is the complete site)
+# As a guard against a broken build wiping the site, it refuses to delete more
+# than --max-delete files (default 10) in one run.
 #
 # The API key comes from NEOCITIES_API_KEY or the neocities gem's saved config
 # (run `neocities list /` once to save one).
@@ -13,24 +15,34 @@ require 'neocities'
 require 'json'
 require 'digest'
 
-local, remote, *flags = ARGV
-dry_run = flags.include?('--dry-run')
+args = ARGV.dup
+dry_run = !args.delete('--dry-run').nil?
+root = !args.delete('--root').nil?
+max_delete = 10
+if (i = args.index('--max-delete'))
+  max_delete = Integer(args[i + 1])
+  args.slice!(i, 2)
+end
+local, remote = args
 remote = remote.to_s.gsub(%r{\A/+|/+\z}, '')
-abort 'usage: neocities-sync.rb LOCAL_DIR REMOTE_DIR [--dry-run]' if local.nil? || !File.directory?(local)
-abort 'refusing to sync to the site root: give a folder such as "blog"' if remote.empty?
+abort 'usage: neocities-sync.rb LOCAL_DIR (REMOTE_DIR | --root) [--dry-run] [--max-delete N]' if local.nil? || !File.directory?(local)
+abort 'give a folder such as "posts", or --root for the whole site' if remote.empty? && !root
+abort 'give either a folder or --root, not both' if root && !remote.empty?
 
 config = File.join(Dir.home, 'Library', 'Application Support', 'neocities', 'config.json')
 key = ENV['NEOCITIES_API_KEY'] || (JSON.parse(File.read(config))['API_KEY'] rescue nil)
 abort 'No Neocities API key. Run `neocities list /` once to save one.' if key.nil? || key.strip.empty?
 client = Neocities::Client.new(api_key: key.strip)
 
-# What's on the site now, under REMOTE_DIR
-listing = client.list(remote)
+prefix = root ? '' : "#{remote}/"
+
+# What's on the site now (in REMOTE_DIR, or everywhere)
+listing = client.list(root ? nil : remote)
 abort "Neocities: #{listing[:message]}" unless listing[:result] == 'success'
 on_site = {}
 listing[:files].each do |f|
   next if f[:is_directory]
-  next unless f[:path].start_with?("#{remote}/")
+  next unless f[:path].start_with?(prefix)
   on_site[f[:path]] = f[:sha1_hash]
 end
 
@@ -40,11 +52,16 @@ Dir.glob('**/*', base: local).sort.each do |rel|
   path = File.join(local, rel)
   next if File.directory?(path)
   next if rel.split('/').any? { |part| part.start_with?('.') }
-  wanted["#{remote}/#{rel}"] = path
+  wanted["#{prefix}#{rel}"] = path
 end
 
 uploads = wanted.reject { |rpath, path| on_site[rpath] == Digest::SHA1.file(path).hexdigest }
 deletes = on_site.keys - wanted.keys
+
+if deletes.size > max_delete
+  deletes.each { |rpath| warn "  would delete #{rpath}" }
+  abort "Refusing to delete #{deletes.size} files (limit #{max_delete}). If that's intended, run with --max-delete #{deletes.size}."
+end
 
 failed = false
 uploads.each do |rpath, path|
