@@ -579,7 +579,7 @@ In a folder:
 | =C=         | Copy                                                     |
 | =a=         | New file                                                 |
 | =+=         | New folder                                               |
-| =i=         | Edit the names as text; =:w= renames them all at once    |
+| =i=         | Edit the names as text; =C-c C-c= renames them all, =C-c C-k= cancels |
 | =(=         | Show or hide the details                                 |
 | =gr=        | Refresh                                                  |
 | =q=         | Close                                                    |
