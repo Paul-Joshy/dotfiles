@@ -5,9 +5,12 @@
 ;;   ~/blog/static/  style.css and any shared images
 ;;   ~/blog/docs/    the built site that GitHub Pages serves (generated)
 ;;
+;; Saving a post (anything in posts/) publishes the site.
+;;
 ;; SPC n w  n new post · d new draft · m move this draft into posts
 ;;          v preview locally · p publish (build, commit, push)
 ;;          o open the live site · f find a blog file · w open the blog folder
+;; Publishing also writes docs/rss.xml (the newest posts, in full).
 
 (require 'ox-publish)
 
@@ -18,7 +21,7 @@
 (defun +blog--path (&rest parts) (apply #'file-name-concat +blog-dir parts))
 
 (defun +blog--preamble (_info)
-  (format "<header class=\"site\"><a href=\"/\">%s</a><span>❄ merry &amp; bright</span></header>
+  (format "<header class=\"site\"><a href=\"/\">%s</a><nav><span>❄ merry &amp; bright</span><a href=\"/rss.xml\">rss</a></nav></header>
 <div class=\"lights\"></div>" +blog-title))
 
 (defun +blog--postamble (info)
@@ -50,7 +53,8 @@
          :html-doctype "html5" :html-html5-fancy t
          :html-head-include-default-style nil :html-head-include-scripts nil
          :html-head "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
-<link rel=\"stylesheet\" href=\"/style.css\">"
+<link rel=\"stylesheet\" href=\"/style.css\">
+<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul Joshy\" href=\"/rss.xml\">"
          :html-preamble +blog--preamble
          :html-postamble +blog--postamble
          :auto-sitemap t
@@ -79,12 +83,64 @@
 (defun +blog--header (title)
   (format "#+title: %s\n#+date: %s\n\n" title (format-time-string "<%Y-%m-%d %a>")))
 
+(defvar +blog--building nil "Non-nil while building, so its own saves don't publish.")
+
 (defun +blog--build ()
   "Rebuild the whole site into docs/."
-  (save-some-buffers t (lambda () (and buffer-file-name (file-in-directory-p buffer-file-name +blog-dir))))
-  (let ((org-html-htmlize-output-type 'css))   ; code blocks without the editor theme's colours
-    (org-publish "blog" t))
+  (let ((+blog--building t))
+    (save-some-buffers t (lambda () (and buffer-file-name (file-in-directory-p buffer-file-name +blog-dir))))
+    (let ((org-html-htmlize-output-type 'css))   ; code blocks without the editor theme's colours
+      (org-publish "blog" t)))
+  (+blog--write-rss)
   (with-temp-file (+blog--path "docs" ".nojekyll")))  ; serve files as they are
+
+(defvar +blog-rss-items 20 "Posts in the feed, newest first.")
+
+(defun +blog--post-files ()
+  "Published posts (not the generated home page)."
+  (seq-remove (lambda (f) (equal (file-name-nondirectory f) "index.org"))
+              (org-publish-get-base-files (assoc "blog-posts" org-publish-project-alist))))
+
+(defun +blog--post-html-body (file)
+  "FILE's content as HTML, without the page around it."
+  (with-temp-buffer
+    (insert-file-contents file)
+    (let ((default-directory (file-name-directory file))
+          (org-html-htmlize-output-type 'css))
+      (delay-mode-hooks (org-mode))
+      (org-export-as 'html nil nil t '(:with-toc nil :section-numbers nil :with-title nil)))))
+
+(defun +blog--write-rss ()
+  "Write docs/rss.xml: the newest posts, in full."
+  (let* ((project (assoc "blog-posts" org-publish-project-alist))
+         (system-time-locale "C")
+         (rfc822 (lambda (time) (format-time-string "%a, %d %b %Y %H:%M:%S +0000" time t)))
+         (posts (seq-take
+                 (seq-sort-by #'cdr (lambda (a b) (time-less-p b a))
+                              (mapcar (lambda (f) (cons f (org-publish-find-date f project)))
+                                      (+blog--post-files)))
+                 +blog-rss-items)))
+    (with-temp-file (+blog--path "docs" "rss.xml")
+      (insert "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+              "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n<channel>\n"
+              (format "  <title>%s</title>\n  <link>%s</link>\n" (xml-escape-string +blog-title) +blog-url)
+              (format "  <description>%s</description>\n" (xml-escape-string (concat "Writing by " +blog-title)))
+              (format "  <atom:link href=\"%srss.xml\" rel=\"self\" type=\"application/rss+xml\"/>\n" +blog-url)
+              "  <language>en</language>\n"
+              (format "  <lastBuildDate>%s</lastBuildDate>\n" (funcall rfc822 nil)))
+      (dolist (post posts)
+        (let* ((file (car post))
+               (url (concat +blog-url (file-name-sans-extension
+                                       (file-relative-name file (+blog--path "posts")))
+                            ".html"))
+               (body (replace-regexp-in-string "]]>" "]]]]><![CDATA[>" (+blog--post-html-body file))))
+          (insert "  <item>\n"
+                  (format "    <title>%s</title>\n" (xml-escape-string (org-publish-find-title file project)))
+                  (format "    <link>%s</link>\n    <guid isPermaLink=\"true\">%s</guid>\n" url url)
+                  (format "    <pubDate>%s</pubDate>\n" (funcall rfc822 (cdr post)))
+                  "    <description><![CDATA[" body "]]></description>\n"
+                  "  </item>\n")))
+      (insert "</channel>\n</rss>\n"))))
 
 (defun +blog/new-post (title)
   "Start a post in posts/ (pick a folder for a section)."
@@ -149,10 +205,18 @@
     (set-process-query-on-exit-flag +blog--server nil)
     (sleep-for 0.5)))
 
+(defvar +blog--publish-again nil "A save arrived while a push was running.")
+
 (defun +blog/publish ()
   "Build the site, commit everything outside drafts/, and push. GitHub Pages
 updates about a minute later."
   (interactive)
+  (if (process-live-p (get-process "blog-publish"))
+      (progn (setq +blog--publish-again t)
+             (message "Blog: still pushing; will publish again when it finishes"))
+    (+blog--publish-now)))
+
+(defun +blog--publish-now ()
   (+blog--build)
   (let ((default-directory +blog-dir)
         (buf (get-buffer-create "*blog publish*")))
@@ -166,7 +230,21 @@ updates about a minute later."
                    (if (zerop (process-exit-status proc))
                        (message "Published: %s (live in about a minute)" +blog-url)
                      (message "Publishing failed; see *blog publish*")
-                     (display-buffer (process-buffer proc))))))))
+                     (display-buffer (process-buffer proc)))
+                   (when +blog--publish-again
+                     (setq +blog--publish-again nil)
+                     (+blog/publish)))))))
+
+(defun +blog--publish-on-save-h ()
+  "Saving a post publishes the site. Drafts and the generated home page don't."
+  (when (and (not +blog--building)
+             buffer-file-name
+             (derived-mode-p 'org-mode)
+             (file-in-directory-p buffer-file-name (+blog--path "posts"))
+             (not (equal (file-name-nondirectory buffer-file-name) "index.org")))
+    (+blog/publish)))
+
+(add-hook 'after-save-hook #'+blog--publish-on-save-h)
 
 (defun +blog/open-site () (interactive) (browse-url +blog-url))
 (defun +blog/find-file () (interactive) (let ((default-directory +blog-dir)) (call-interactively #'find-file)))

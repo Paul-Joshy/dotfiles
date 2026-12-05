@@ -75,13 +75,13 @@ Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (
 | `SPC C` (or `C-c c`) then `r` / `o` / `x` / `t` / `m` | Send region or buffer / send this file / ask with file and line / toggle the panel / all commands |
 | `SPC f z` / `SPC f Z` | Pick a frequent directory (zoxide), then a file in it / open it as an editable list. Directories opened in Emacs are added to zoxide, so `z` in the shell knows them too |
 | `SPC n w` then `n` / `d` / `m` | Blog: new post / new private draft / move this draft into `posts/` |
-| `SPC n w` then `v` / `p` / `o` | Blog: preview on localhost / publish (build, commit, push) / open the live site |
+| `SPC n w` then `v` / `p` / `o` | Blog: preview on localhost / publish (build, commit, push) / open the live site. Saving any post in `posts/` also publishes; drafts never do |
 | `-` | Open this file's directory as an editable list; in a directory, go up |
 | `RET` | Open the file or directory at point |
 | `dd` / `o` | Mark for deletion / new file (end with `/` for a directory) |
 | `:w` / `C-c C-k` / `q` | Apply renames, moves and deletions / discard / close |
 
-The blog lives in `~/blog`: Org files under `posts/` (folders become sections) are published to https://paul-joshy.github.io, `drafts/` is never pushed, and the built site goes to `docs/` for GitHub Pages.
+The blog lives in `~/blog`: Org files under `posts/` (folders become sections) are published to https://paul-joshy.github.io, `drafts/` is never pushed, and the built site goes to `docs/` for GitHub Pages, with an RSS feed at `/rss.xml`.
 
 Rename a file by editing its name; type `sub/name` to move it. Deletions ask for confirmation when you save.
 
