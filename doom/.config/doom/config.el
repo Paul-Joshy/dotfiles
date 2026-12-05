@@ -130,42 +130,23 @@ Run in a frame just made by `emacsclient -c'."
   (switch-to-buffer (job-dashboard))
   (select-frame-set-input-focus (selected-frame)))
 
-;; ── fzf: find any file under ~ (SPC z; C-u SPC z picks the folder) ─────
-(defvar +paul/fzf-command
-  (concat "fd --type f --hidden --follow --color=never"
-          " --exclude .git --exclude Library --exclude node_modules --exclude .cache"
-          " --exclude .Trash --exclude .npm --exclude .cargo --exclude .rustup"
-          " | fzf --layout=reverse --info=inline --prompt='file> '")
-  "What lists the files and lets you pick one.")
+;; ── Find any file under ~, Telescope-style (SPC z; C-u SPC z picks the folder) ──
+(after! consult
+  (setq consult-fd-args
+        '((if (executable-find "fdfind" 'remote) "fdfind" "fd")
+          "--color=never --full-path --absolute-path --hidden --type f"
+          "--exclude .git --exclude Library --exclude node_modules --exclude .cache"
+          "--exclude .Trash --exclude go --exclude .cargo --exclude .rustup --exclude .npm"
+          "--exclude .codex --exclude .local/share"
+          ;; big folders of photos and app data in Documents (they made every search take 2 s)
+          "--exclude Documents/immich-app --exclude Documents/google*backup/photos --exclude Documents/Codex")))
 
-(defun +paul/fzf-find-file (&optional dir)
-  "Pick a file under DIR (your home folder; with C-u, ask) with fzf, and open it."
-  (interactive (list (if current-prefix-arg (read-directory-name "Search in: ") "~/")))
-  (require 'term)
-  (let* ((dir (file-name-as-directory (expand-file-name (or dir "~/"))))
-         (default-directory dir)
-         (out (make-temp-file "fzf-pick"))
-         (buf (progn (when (get-buffer "*fzf*") (kill-buffer "*fzf*"))
-                     (make-term "fzf" "/bin/sh" nil "-c"
-                                (format "%s > %s" +paul/fzf-command (shell-quote-argument out))))))
-    (pop-to-buffer buf)
-    (with-current-buffer buf
-      (term-char-mode)
-      (when (bound-and-true-p evil-local-mode) (evil-emacs-state))   ; keys go to fzf, not Vim
-      (setq-local mode-line-format nil)
-      (set-process-sentinel
-       (get-buffer-process buf)
-       (lambda (proc _event)
-         (unless (process-live-p proc)
-           (let ((picked (with-temp-buffer (insert-file-contents out) (string-trim (buffer-string)))))
-             (delete-file out)
-             (when-let ((win (get-buffer-window (process-buffer proc)))) (delete-window win))
-             (kill-buffer (process-buffer proc))
-             (unless (string-empty-p picked)
-               (find-file (expand-file-name picked dir))))))))))
+(defun +paul/find-file-anywhere (&optional ask)
+  "Find a file under your home folder as you type. With C-u, ask for the folder."
+  (interactive "P")
+  (consult-fd (if ask (read-directory-name "Search in: ") "~/")))
 
-(set-popup-rule! "^\\*fzf\\*" :side 'bottom :size 0.4 :select t :quit nil :ttl 0)
-(map! :leader :desc "Find a file (fzf)" "z" #'+paul/fzf-find-file)
+(map! :leader :desc "Find a file anywhere" "z" #'+paul/find-file-anywhere)
 
 ;; ── Blog: ~/blog, published to paul-joshy.github.io (SPC n w) ───────
 (load! "blog")
