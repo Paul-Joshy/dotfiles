@@ -6,6 +6,7 @@ path=(
   "$HOME/.local/bin"
   "$HOME/.cargo/bin"          # Rust: binaries from `cargo install`
   "$HOME/.config/emacs/bin"   # Doom Emacs: the `doom` command
+  /opt/homebrew/lib/ruby/gems/4.0.0/bin   # Ruby gems, e.g. `neocities`
   "$HOME/.opencode/bin"
   $path
   "$HOME/go/bin"              # Go: binaries from `go install`

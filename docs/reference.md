@@ -8,7 +8,7 @@ Every package mirrors `$HOME`. Stow links each file to the same path under your 
 |---|---|
 | `bat` | `~/.config/bat/config` |
 | `btop` | `~/.config/btop/btop.conf` |
-| `doom` | `~/.config/doom/{init,config,packages}.el`, `job-dashboard.el`, `oil.el`, `blog.el`, `themes/doom-wal-theme.el` |
+| `doom` | `~/.config/doom/{init,config,packages}.el`, `job-dashboard.el`, `oil.el`, `blog.el`, `neocities-sync.rb`, `themes/doom-wal-theme.el` |
 | `ghostty` | `~/.config/ghostty/config.toml` |
 | `htop` | `~/.config/htop/htoprc` |
 | `kitty` | `~/.config/kitty/kitty.conf` |
@@ -81,7 +81,7 @@ Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (
 | `dd` / `o` | Mark for deletion / new file (end with `/` for a directory) |
 | `:w` / `C-c C-k` / `q` | Apply renames, moves and deletions / discard / close |
 
-The blog lives in `~/blog`: `posts/index.org` is the home page you write (keep its `#+INCLUDE` line, which adds the generated post list), Org files under `posts/` (folders become sections) are published to https://paul-joshy.github.io, `drafts/` is never pushed, and the built site goes to `docs/` for GitHub Pages, with an RSS feed at `/rss.xml`.
+The blog lives in `~/blog`: `posts/index.org` is the home page you write (keep its `#+INCLUDE` line, which adds the generated post list), Org files under `posts/` (folders become sections) are published to https://accapaula.neocities.org/blog/ (only the `blog/` folder of the Neocities site is ever touched; `neocities-sync.rb` does the upload), `drafts/` is never pushed, and the built site goes to `docs/` for GitHub Pages, with an RSS feed at `/rss.xml`.
 
 Rename a file by editing its name; type `sub/name` to move it. Deletions ask for confirmation when you save.
 

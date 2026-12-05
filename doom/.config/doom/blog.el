@@ -1,4 +1,4 @@
-;;; blog.el --- ~/blog: write Org, publish to paul-joshy.github.io -*- lexical-binding: t; -*-
+;;; blog.el --- ~/blog: write Org, publish to accapaula.neocities.org/blog/ -*- lexical-binding: t; -*-
 ;;
 ;;   ~/blog/posts/   published; folders become sections of the site
 ;;   ~/blog/posts/index.org  your home page; keep its #+INCLUDE line, which
@@ -12,13 +12,18 @@
 ;; SPC n w  n new post · d new draft · m move this draft into posts
 ;;          v preview locally · p publish (build, commit, push)
 ;;          o open the live site · f find a blog file · w open the blog folder
-;; Publishing also writes docs/rss.xml (the newest posts, in full).
+;; Publishing also writes docs/rss.xml (the newest posts, in full), uploads
+;; docs/ to the blog/ folder of the Neocities site (neocities-sync.rb; the rest
+;; of the site is never touched), and backs the repo up to a private GitHub repo.
 
 (require 'ox-publish)
 (require 'xml)   ; xml-escape-string, for the feed and the Photos page
 
 (defvar +blog-dir (expand-file-name "~/blog/"))
-(defvar +blog-url "https://paul-joshy.github.io/")
+(defvar +blog-url "https://accapaula.neocities.org/blog/")
+(defvar +blog-root "/blog/" "Where the blog lives on the site; absolute links start with it.")
+(defvar +blog-neocities-dir "blog" "The folder on the Neocities site that publishing mirrors docs/ into.")
+(defvar +blog-sync-script (expand-file-name "neocities-sync.rb" (file-name-directory (or load-file-name buffer-file-name))))
 (defvar +blog-title "Paul Joshy")
 
 (defun +blog--path (&rest parts) (apply #'file-name-concat +blog-dir parts))
@@ -28,15 +33,15 @@
 
 (defconst +blog--html-head
   "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
-<link rel=\"stylesheet\" href=\"/style.css\">
-<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul Joshy\" href=\"/rss.xml\">")
+<link rel=\"stylesheet\" href=\"/blog/style.css\">
+<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul Joshy\" href=\"/blog/rss.xml\">")
 
 (defun +blog--preamble (_info)
-  (format "<header class=\"site\"><a href=\"/\">%s</a><nav><span>❄ merry &amp; bright</span>%s<a href=\"/rss.xml\">rss</a></nav></header>
+  (format "<header class=\"site\"><a href=\"/blog/\">%s</a><nav><span>❄ merry &amp; bright</span>%s<a href=\"/blog/rss.xml\">rss</a></nav></header>
 <div class=\"lights\"></div>"
           +blog-title
           (if (and (+blog--photos-enabled-p) (file-exists-p (+blog--path "docs" "photos.html")))
-              "<a href=\"/photos.html\">photos</a>" "")))
+              "<a href=\"/blog/photos.html\">photos</a>" "")))
 
 (defun +blog--postamble (info)
   (let* ((raw (car (plist-get info :date)))
@@ -229,16 +234,20 @@
                                                ".html"))
                  (+blog--path "docs" "index.html"))))
     (+blog--serve)
-    (browse-url (concat "http://127.0.0.1:8711/"
+    (browse-url (concat "http://127.0.0.1:8711" +blog-root
                         (file-relative-name page (+blog--path "docs"))))))
 
 (defvar +blog--server nil "Local preview server process.")
 (defun +blog--serve ()
-  "Serve docs/ on 127.0.0.1:8711, so absolute links like /style.css work."
+  "Serve docs/ at 127.0.0.1:8711/blog/, as on the site, so absolute links work."
   (unless (process-live-p +blog--server)
-    (setq +blog--server
-          (start-process "blog-preview" nil "python3" "-m" "http.server" "8711"
-                         "--bind" "127.0.0.1" "--directory" (+blog--path "docs")))
+    (let* ((root (expand-file-name "~/.cache/blog-preview/"))
+           (link (expand-file-name (string-trim +blog-root "/" "/") root)))
+      (make-directory root t)
+      (unless (file-symlink-p link) (make-symbolic-link (+blog--path "docs") link t))
+      (setq +blog--server
+            (start-process "blog-preview" nil "python3" "-m" "http.server" "8711"
+                           "--bind" "127.0.0.1" "--directory" root)))
     (set-process-query-on-exit-flag +blog--server nil)
     (sleep-for 0.5)))
 
@@ -258,16 +267,23 @@ updates about a minute later."
   (let ((default-directory +blog-dir)
         (buf (get-buffer-create "*blog publish*")))
     (with-current-buffer buf (erase-buffer))
-    (message "Blog built; pushing…")
+    (message "Blog built; uploading to Neocities…")
     (make-process
      :name "blog-publish" :buffer buf
-     :command '("sh" "-c" "git add -A && (git diff --cached --quiet || git commit -q -m \"Publish $(date '+%Y-%m-%d %H:%M')\") && git push -q -u origin main")
+     ;; commit, upload the site, then back up the repo; stop at the first failure
+     :command (list "sh" "-c"
+                    (concat "git add -A && (git diff --cached --quiet || git commit -q -m \"Publish $(date '+%Y-%m-%d %H:%M')\")"
+                            " && " (shell-quote-argument +blog-sync-script) " docs " (shell-quote-argument +blog-neocities-dir)
+                            " && echo '[backup]' && git push -q origin main"))
      :sentinel (lambda (proc _event)
                  (when (memq (process-status proc) '(exit signal))
-                   (if (zerop (process-exit-status proc))
-                       (message "Published: %s (live in about a minute)" +blog-url)
-                     (message "Publishing failed; see *blog publish*")
-                     (display-buffer (process-buffer proc)))
+                   (cond ((zerop (process-exit-status proc))
+                          (message "Published: %s" +blog-url))
+                         ((with-current-buffer (process-buffer proc)
+                            (save-excursion (goto-char (point-min)) (search-forward "[backup]" nil t)))
+                          (message "Published to %s, but the GitHub backup push failed; see *blog publish*" +blog-url))
+                         (t (message "Publishing failed; see *blog publish*")
+                            (display-buffer (process-buffer proc))))
                    (when +blog--publish-again
                      (setq +blog--publish-again nil)
                      (+blog/publish)))))))
