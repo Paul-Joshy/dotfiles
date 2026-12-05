@@ -187,8 +187,7 @@ Run in a frame just made by `emacsclient -c'."
           :n "q"   #'quit-window)))
 (add-hook 'evil-collection-setup-hook #'+paul/dired-keys-h)
 
-;; SPC . opens this file's folder too
-(map! :leader :desc "This folder" "." #'dired-jump)
+;; SPC . is Doom's own: find-file (type a path; TAB goes into a folder)
 
 ;; ── This setup is written in config.org ──────────────────────────────
 ;; Saving config.org writes init.el, config.el, blog.el and the rest from it.

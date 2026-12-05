@@ -564,7 +564,9 @@ Camera reel; set it to =nil= to switch the Camera reel off.
 
 ** The file manager: plain Dired with Vim keys
 Folders open in plain Dired: one line per file, just the names (=(= shows sizes, dates
-and permissions). =-= opens the folder of the file you're in, and =SPC .= does the same.
+and permissions). =-= opens the folder of the file you're in. =SPC .= (Doom's default) is /find-file/: type a
+path at the bottom, =TAB= goes into the highlighted folder, backspace after a =/= goes up
+one, =RET= opens.
 In a folder:
 
 | Key       | Does                                                     |
@@ -620,8 +622,7 @@ Deleting moves files to the Trash, so a mistake can be undone from Finder.
           :n "q"   #'quit-window)))
 (add-hook 'evil-collection-setup-hook #'+paul/dired-keys-h)
 
-;; SPC . opens this file's folder too
-(map! :leader :desc "This folder" "." #'dired-jump)
+;; SPC . is Doom's own: find-file (type a path; TAB goes into a folder)
 #+end_src
 
 ** Writing the files from this one
@@ -881,7 +882,7 @@ change what's shown (it doesn't change the keys themselves).
   '(("SPC n" . "📝 new draft")      ("SPC p" . "🚀 publish")
     ("SPC x" . "🙈 unpublish")      ("SPC i" . "🖼  insert image")
     ("SPC s" . "💬 set status")     ("SPC t" . "🚿 post a thought")
-    ("-" . "📂 this folder")        ("SPC ." . "🗄  file manager")
+    ("-" . "📂 this folder")        ("SPC ." . "🔎 find file")
     ("SPC z" . "🔎 find a file") ("SPC o c" . "🤖 Claude")
     ("SPC C r" . "📤 send to Claude") ("SPC o j" . "🏠 this page"))
   "Keys shown on the startpage, in pairs per row.")
