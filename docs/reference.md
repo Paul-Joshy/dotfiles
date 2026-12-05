@@ -8,7 +8,7 @@ Every package mirrors `$HOME`. Stow links each file to the same path under your 
 |---|---|
 | `bat` | `~/.config/bat/config` |
 | `btop` | `~/.config/btop/btop.conf` |
-| `doom` | `~/.config/doom/{init,config,packages}.el`, `job-dashboard.el`, `oil.el`, `themes/doom-wal-theme.el` |
+| `doom` | `~/.config/doom/{init,config,packages}.el`, `job-dashboard.el`, `oil.el`, `blog.el`, `themes/doom-wal-theme.el` |
 | `ghostty` | `~/.config/ghostty/config.toml` |
 | `htop` | `~/.config/htop/htoprc` |
 | `kitty` | `~/.config/kitty/kitty.conf` |
@@ -73,10 +73,15 @@ Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (
 | `RET` / `s` / `t` / `c` / `o` / `gr` | On the dashboard: open the link at point / STATUS.md / tracker / Claude in the job workspace / jobberwocky / refresh |
 | `SPC o c` | Show Claude for this project, starting it if needed |
 | `SPC C` (or `C-c c`) then `r` / `o` / `x` / `t` / `m` | Send region or buffer / send this file / ask with file and line / toggle the panel / all commands |
+| `SPC f z` / `SPC f Z` | Pick a frequent directory (zoxide), then a file in it / open it as an editable list. Directories opened in Emacs are added to zoxide, so `z` in the shell knows them too |
+| `SPC n w` then `n` / `d` / `m` | Blog: new post / new private draft / move this draft into `posts/` |
+| `SPC n w` then `v` / `p` / `o` | Blog: preview on localhost / publish (build, commit, push) / open the live site |
 | `-` | Open this file's directory as an editable list; in a directory, go up |
 | `RET` | Open the file or directory at point |
 | `dd` / `o` | Mark for deletion / new file (end with `/` for a directory) |
 | `:w` / `C-c C-k` / `q` | Apply renames, moves and deletions / discard / close |
+
+The blog lives in `~/blog`: Org files under `posts/` (folders become sections) are published to https://paul-joshy.github.io, `drafts/` is never pushed, and the built site goes to `docs/` for GitHub Pages.
 
 Rename a file by editing its name; type `sub/name` to move it. Deletions ask for confirmation when you save.
 

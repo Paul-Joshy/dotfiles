@@ -129,3 +129,22 @@
 Run in a frame just made by `emacsclient -c'."
   (switch-to-buffer (job-dashboard))
   (select-frame-set-input-focus (selected-frame)))
+
+;; ── zoxide: frequent directories, shared with the shell's `z` ───────
+;; Every file and directory opened here is added to zoxide's list.
+;; SPC f z  pick a frequent directory, then a file in it
+;; SPC f Z  open a frequent directory as an editable list (oil style)
+(use-package! zoxide
+  :defer t
+  :init
+  (add-hook 'find-file-hook #'zoxide-add)
+  (add-hook 'dired-mode-hook #'zoxide-add)
+  (map! :leader
+        :desc "Find file in frequent dir" "f z" #'zoxide-find-file
+        :desc "Open frequent dir"         "f Z" #'zoxide-travel)
+  :config
+  (setq zoxide-travel-callback-function
+        (lambda (dir) (dired dir) (when (fboundp 'oil--enter) (oil--enter)))))
+
+;; ── Blog: ~/blog, published to paul-joshy.github.io (SPC n w) ───────
+(load! "blog")

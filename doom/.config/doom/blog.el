@@ -1,0 +1,187 @@
+;;; blog.el --- ~/blog: write Org, publish to paul-joshy.github.io -*- lexical-binding: t; -*-
+;;
+;;   ~/blog/posts/   published; folders become sections of the site
+;;   ~/blog/drafts/  private: never pushed or published
+;;   ~/blog/static/  style.css and any shared images
+;;   ~/blog/docs/    the built site that GitHub Pages serves (generated)
+;;
+;; SPC n w  n new post · d new draft · m move this draft into posts
+;;          v preview locally · p publish (build, commit, push)
+;;          o open the live site · f find a blog file · w open the blog folder
+
+(require 'ox-publish)
+
+(defvar +blog-dir (expand-file-name "~/blog/"))
+(defvar +blog-url "https://paul-joshy.github.io/")
+(defvar +blog-title "Paul Joshy")
+
+(defun +blog--path (&rest parts) (apply #'file-name-concat +blog-dir parts))
+
+(defun +blog--preamble (_info)
+  (format "<header class=\"site\"><a href=\"/\">%s</a><span>❄ merry &amp; bright</span></header>
+<div class=\"lights\"></div>" +blog-title))
+
+(defun +blog--postamble (info)
+  (let* ((raw (car (plist-get info :date)))
+         (date (if (eq (org-element-type raw) 'timestamp)
+                   (format-time-string "%-d %B %Y" (org-timestamp-to-time raw))
+                 (org-export-data (plist-get info :date) info))))
+    (format "<footer class=\"site\">%s❄ written in Org, published from Emacs ☃</footer>"
+            (if (string-empty-p date) "" (concat date " · ")))))
+
+(defun +blog--sitemap-entry (entry style project)
+  "Home page line: date and linked title; folders show as section names."
+  (if (and (eq style 'tree) (directory-name-p entry))
+      (capitalize (replace-regexp-in-string "-" " " (file-name-nondirectory (directory-file-name entry))))
+    (format "~%s~ [[file:%s][%s]]"                ; the date shows as <code>, styled in style.css
+            (format-time-string "%-d %b %Y" (org-publish-find-date entry project))
+            entry
+            (org-publish-find-title entry project))))
+
+(setq org-publish-project-alist
+      `(("blog-posts"
+         :base-directory ,(+blog--path "posts")
+         :base-extension "org"
+         :recursive t
+         :publishing-directory ,(+blog--path "docs")
+         :publishing-function org-html-publish-to-html
+         :with-author nil :with-creator nil :with-toc nil :section-numbers nil
+         :time-stamp-file nil
+         :html-doctype "html5" :html-html5-fancy t
+         :html-head-include-default-style nil :html-head-include-scripts nil
+         :html-head "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+<link rel=\"stylesheet\" href=\"/style.css\">"
+         :html-preamble +blog--preamble
+         :html-postamble +blog--postamble
+         :auto-sitemap t
+         :sitemap-filename "index.org"
+         :sitemap-title "Posts"
+         :sitemap-style tree
+         :sitemap-sort-files anti-chronologically
+         :sitemap-format-entry +blog--sitemap-entry)
+        ("blog-post-files"              ; images etc. kept next to posts
+         :base-directory ,(+blog--path "posts")
+         :base-extension "png\\|jpe?g\\|gif\\|svg\\|webp\\|pdf"
+         :recursive t
+         :publishing-directory ,(+blog--path "docs")
+         :publishing-function org-publish-attachment)
+        ("blog-static"
+         :base-directory ,(+blog--path "static")
+         :base-extension "css\\|png\\|jpe?g\\|gif\\|svg\\|webp\\|ico"
+         :recursive t
+         :publishing-directory ,(+blog--path "docs")
+         :publishing-function org-publish-attachment)
+        ("blog" :components ("blog-posts" "blog-post-files" "blog-static"))))
+
+(defun +blog--slug (title)
+  (string-trim (replace-regexp-in-string "[^a-z0-9]+" "-" (downcase title)) "-" "-"))
+
+(defun +blog--header (title)
+  (format "#+title: %s\n#+date: %s\n\n" title (format-time-string "<%Y-%m-%d %a>")))
+
+(defun +blog--build ()
+  "Rebuild the whole site into docs/."
+  (save-some-buffers t (lambda () (and buffer-file-name (file-in-directory-p buffer-file-name +blog-dir))))
+  (let ((org-html-htmlize-output-type 'css))   ; code blocks without the editor theme's colours
+    (org-publish "blog" t))
+  (with-temp-file (+blog--path "docs" ".nojekyll")))  ; serve files as they are
+
+(defun +blog/new-post (title)
+  "Start a post in posts/ (pick a folder for a section)."
+  (interactive "sPost title: ")
+  (let* ((dir (read-directory-name "Folder: " (+blog--path "posts/")))
+         (file (expand-file-name (concat (+blog--slug title) ".org") dir)))
+    (make-directory dir t)
+    (find-file file)
+    (when (zerop (buffer-size)) (insert (+blog--header title)))))
+
+(defun +blog/new-draft (title)
+  "Start a private draft in drafts/."
+  (interactive "sDraft title: ")
+  (find-file (+blog--path "drafts" (concat (+blog--slug title) ".org")))
+  (when (zerop (buffer-size)) (insert (+blog--header title))))
+
+(defun +blog/promote ()
+  "Move this draft into posts/, adding a title and date if it has none."
+  (interactive)
+  (let ((src (buffer-file-name)))
+    (unless (and src (file-in-directory-p src (+blog--path "drafts")))
+      (user-error "This isn't a draft in %s" (+blog--path "drafts")))
+    (let* ((dir (read-directory-name "Move into folder: " (+blog--path "posts/")))
+           (dest (expand-file-name (file-name-nondirectory src) dir)))
+      (when (file-exists-p dest) (user-error "%s already exists" dest))
+      (save-excursion
+        (goto-char (point-min))
+        (let ((case-fold-search t) (head ""))
+          (unless (save-excursion (re-search-forward "^#\\+title:" nil t))
+            (setq head (format "#+title: %s\n"
+                               (capitalize (replace-regexp-in-string "-" " " (file-name-base src))))))
+          (unless (save-excursion (re-search-forward "^#\\+date:" nil t))
+            (setq head (concat head (format "#+date: %s\n" (format-time-string "<%Y-%m-%d %a>")))))
+          (unless (string-empty-p head) (insert head "\n"))))
+      (save-buffer)
+      (make-directory dir t)
+      (rename-file src dest)
+      (set-visited-file-name dest t t)
+      (message "Moved to %s. SPC n w p publishes it." (abbreviate-file-name dest)))))
+
+(defun +blog/preview ()
+  "Build the site and open this post (or the home page) in the browser, without publishing."
+  (interactive)
+  (+blog--build)
+  (let* ((file (buffer-file-name))
+         (page (if (and file (file-in-directory-p file (+blog--path "posts")))
+                   (+blog--path "docs" (concat (file-name-sans-extension
+                                                (file-relative-name file (+blog--path "posts")))
+                                               ".html"))
+                 (+blog--path "docs" "index.html"))))
+    (+blog--serve)
+    (browse-url (concat "http://127.0.0.1:8711/"
+                        (file-relative-name page (+blog--path "docs"))))))
+
+(defvar +blog--server nil "Local preview server process.")
+(defun +blog--serve ()
+  "Serve docs/ on 127.0.0.1:8711, so absolute links like /style.css work."
+  (unless (process-live-p +blog--server)
+    (setq +blog--server
+          (start-process "blog-preview" nil "python3" "-m" "http.server" "8711"
+                         "--bind" "127.0.0.1" "--directory" (+blog--path "docs")))
+    (set-process-query-on-exit-flag +blog--server nil)
+    (sleep-for 0.5)))
+
+(defun +blog/publish ()
+  "Build the site, commit everything outside drafts/, and push. GitHub Pages
+updates about a minute later."
+  (interactive)
+  (+blog--build)
+  (let ((default-directory +blog-dir)
+        (buf (get-buffer-create "*blog publish*")))
+    (with-current-buffer buf (erase-buffer))
+    (message "Blog built; pushing…")
+    (make-process
+     :name "blog-publish" :buffer buf
+     :command '("sh" "-c" "git add -A && (git diff --cached --quiet || git commit -q -m \"Publish $(date '+%Y-%m-%d %H:%M')\") && git push -q -u origin main")
+     :sentinel (lambda (proc _event)
+                 (when (memq (process-status proc) '(exit signal))
+                   (if (zerop (process-exit-status proc))
+                       (message "Published: %s (live in about a minute)" +blog-url)
+                     (message "Publishing failed; see *blog publish*")
+                     (display-buffer (process-buffer proc))))))))
+
+(defun +blog/open-site () (interactive) (browse-url +blog-url))
+(defun +blog/find-file () (interactive) (let ((default-directory +blog-dir)) (call-interactively #'find-file)))
+(defun +blog/open-folder () (interactive) (dired +blog-dir) (when (fboundp 'oil--enter) (oil--enter)))
+
+(map! :leader
+      (:prefix-map ("n w" . "writing (blog)")
+       :desc "New post"            "n" #'+blog/new-post
+       :desc "New draft"           "d" #'+blog/new-draft
+       :desc "Move draft to posts" "m" #'+blog/promote
+       :desc "Preview locally"     "v" #'+blog/preview
+       :desc "Publish"             "p" #'+blog/publish
+       :desc "Open live site"      "o" #'+blog/open-site
+       :desc "Find blog file"      "f" #'+blog/find-file
+       :desc "Open blog folder"    "w" #'+blog/open-folder))
+
+(provide 'blog)
+;;; blog.el ends here
