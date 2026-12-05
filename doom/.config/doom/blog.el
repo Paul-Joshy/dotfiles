@@ -15,6 +15,7 @@
 ;; Publishing also writes docs/rss.xml (the newest posts, in full).
 
 (require 'ox-publish)
+(require 'xml)   ; xml-escape-string, for the feed and the Photos page
 
 (defvar +blog-dir (expand-file-name "~/blog/"))
 (defvar +blog-url "https://paul-joshy.github.io/")
@@ -22,9 +23,20 @@
 
 (defun +blog--path (&rest parts) (apply #'file-name-concat +blog-dir parts))
 
+(defvar +blog-photos-album nil
+  "Name of the Immich album shown on the Photos page, or nil for no Photos page.")
+
+(defconst +blog--html-head
+  "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+<link rel=\"stylesheet\" href=\"/style.css\">
+<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul Joshy\" href=\"/rss.xml\">")
+
 (defun +blog--preamble (_info)
-  (format "<header class=\"site\"><a href=\"/\">%s</a><nav><span>❄ merry &amp; bright</span><a href=\"/rss.xml\">rss</a></nav></header>
-<div class=\"lights\"></div>" +blog-title))
+  (format "<header class=\"site\"><a href=\"/\">%s</a><nav><span>❄ merry &amp; bright</span>%s<a href=\"/rss.xml\">rss</a></nav></header>
+<div class=\"lights\"></div>"
+          +blog-title
+          (if (and (+blog--photos-enabled-p) (file-exists-p (+blog--path "docs" "photos.html")))
+              "<a href=\"/photos.html\">photos</a>" "")))
 
 (defun +blog--postamble (info)
   (let* ((raw (car (plist-get info :date)))
@@ -73,9 +85,7 @@
          :time-stamp-file nil
          :html-doctype "html5" :html-html5-fancy t
          :html-head-include-default-style nil :html-head-include-scripts nil
-         :html-head "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
-<link rel=\"stylesheet\" href=\"/style.css\">
-<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul Joshy\" href=\"/rss.xml\">"
+         :html-head ,+blog--html-head
          :html-preamble +blog--preamble
          :html-postamble +blog--postamble
          :exclude "posts-list\\.org"         ; pulled into index.org, not a page of its own
@@ -110,6 +120,7 @@
 
 (defun +blog--build ()
   "Rebuild the whole site into docs/."
+  (+blog--build-photos)
   (let ((+blog--building t))
     (save-some-buffers t (lambda () (and buffer-file-name (file-in-directory-p buffer-file-name +blog-dir))))
     (let ((org-html-htmlize-output-type 'css))   ; code blocks without the editor theme's colours
@@ -286,6 +297,164 @@ updates about a minute later."
        :desc "Open live site"      "o" #'+blog/open-site
        :desc "Find blog file"      "f" #'+blog/find-file
        :desc "Open blog folder"    "w" #'+blog/open-folder))
+
+;;; Photos page, from an Immich album, with the photos on Cloudflare R2
+;;
+;; Publishing downloads the album's photos at web size (Immich's own copies,
+;; which carry no location or camera data) into a cache outside the blog repo,
+;; mirrors that cache to an R2 bucket with rclone, and writes docs/photos.html
+;; with images loading from the bucket. Photos never go into git. A photo taken
+;; out of the album is deleted from the bucket on the next publish.
+;;
+;; The Immich address and API key come from imtui's config at build time and
+;; are never written anywhere. If Immich or R2 can't be reached, the last
+;; Photos page is kept as it is.
+
+(defvar +blog-immich-config (expand-file-name "~/.config/imtui/config.toml"))
+(defvar +blog-photos-cache (expand-file-name "~/.cache/blog-photos/")
+  "Local copy of the photos, mirrored to `+blog-photos-remote'.")
+(defvar +blog-photos-remote "r2:blog-photos/photos"
+  "rclone destination for the photos.")
+(defvar +blog-photos-base-url nil
+  "Public URL of `+blog-photos-remote', e.g. \"https://pub-xxxx.r2.dev/photos\".
+The Photos page is built only when this and `+blog-photos-album' are set.")
+
+(defun +blog--photos-enabled-p () (and +blog-photos-album +blog-photos-base-url t))
+
+(defun +blog--immich-setting (name)
+  (with-temp-buffer
+    (insert-file-contents +blog-immich-config)
+    (when (re-search-forward (format "^%s[ \t]*=[ \t]*\"\\([^\"]+\\)\"" name) nil t)
+      (match-string 1))))
+
+(defun +blog--immich-request (path &optional body binary)
+  "Call Immich at PATH (POSTing BODY as JSON when given).
+Return parsed JSON, or (BYTES . CONTENT-TYPE) when BINARY."
+  (let* ((url-request-method (if body "POST" "GET"))
+         (url-request-data (and body (encode-coding-string (json-encode body) 'utf-8)))
+         (url-request-extra-headers
+          `(("x-api-key" . ,(+blog--immich-setting "api_key"))
+            ("Accept" . ,(if binary "*/*" "application/json"))
+            ,@(and body '(("Content-Type" . "application/json")))))
+         (url-show-status nil)
+         (buf (condition-case nil
+                  (url-retrieve-synchronously
+                   (concat (string-remove-suffix "/" (+blog--immich-setting "server_url")) path)
+                   t t 30)
+                (error nil))))
+    (unless buf (error "Immich isn't reachable; is it running?"))
+    (with-current-buffer buf
+      (unwind-protect
+          (progn
+            (goto-char (point-min))
+            (cond ((not (looking-at "HTTP/")) (error "Immich isn't reachable; is it running?"))
+                  ((not (looking-at "HTTP/[0-9.]+ 2"))
+                   (error "Immich answered %s" (buffer-substring (point) (line-end-position)))))
+            (let ((type (save-excursion
+                          (when (re-search-forward "^Content-Type: *\\([^;\r\n]+\\)" nil t)
+                            (downcase (match-string 1))))))
+              (re-search-forward "\r?\n\r?\n")
+              (if binary
+                  (cons (buffer-substring-no-properties (point) (point-max)) type)
+                (set-buffer-multibyte t)
+                (decode-coding-region (point) (point-max) 'utf-8)
+                (json-parse-buffer :object-type 'alist :array-type 'list :null-object nil))))
+        (kill-buffer buf)))))
+
+(defun +blog--immich-album ()
+  "The album named `+blog-photos-album' (any letter case)."
+  (or (seq-find (lambda (a) (string= (downcase (alist-get 'albumName a)) (downcase +blog-photos-album)))
+                (+blog--immich-request "/api/albums"))
+      (error "No Immich album named %S" +blog-photos-album)))
+
+(defun +blog--immich-album-photos (album-id)
+  "Photos in ALBUM-ID, newest first (Immich 3 lists them through search)."
+  (let ((page 1) photos)
+    (while page
+      (let* ((res (alist-get 'assets (+blog--immich-request
+                                      "/api/search/metadata"
+                                      `((albumIds . [,album-id]) (type . "IMAGE") (withExif . t)
+                                        (size . 250) (page . ,page) (order . "desc"))))))
+        (setq photos (append photos (alist-get 'items res))
+              page (let ((next (alist-get 'nextPage res))) (and next (string-to-number next))))))
+    photos))
+
+(defun +blog--save-bytes (bytes file)
+  (let ((coding-system-for-write 'no-conversion))
+    (with-temp-file file
+      (set-buffer-multibyte nil)
+      (insert bytes))))
+
+(defun +blog--photo-file (id size)
+  "The cached file for photo ID at SIZE, if it has been downloaded."
+  (car (file-expand-wildcards (expand-file-name (format "%s-%s.*" id size) +blog-photos-cache))))
+
+(defun +blog--download-photos (photos)
+  "Bring the cache in line with PHOTOS. Return non-nil if anything changed."
+  (make-directory +blog-photos-cache t)
+  (let (keep changed)
+    (dolist (p photos)
+      (let ((id (alist-get 'id p)))
+        (dolist (size '("thumbnail" "preview"))
+          (let ((file (+blog--photo-file id size)))
+            (unless file
+              (let* ((got (+blog--immich-request (format "/api/assets/%s/thumbnail?size=%s" id size) nil t))
+                     (ext (if (equal (cdr got) "image/webp") "webp" "jpg")))
+                (setq file (expand-file-name (format "%s-%s.%s" id size ext) +blog-photos-cache)
+                      changed t)
+                (+blog--save-bytes (car got) file)))
+            (push file keep)))))
+    (dolist (f (directory-files +blog-photos-cache t "\\.\\(jpg\\|webp\\)\\'"))
+      (unless (member f keep) (delete-file f) (setq changed t)))
+    changed))
+
+(defun +blog--upload-photos ()
+  "Mirror the cache to R2. Signals an error if rclone fails."
+  (with-temp-buffer
+    (unless (zerop (call-process "rclone" nil t nil "sync" "--fast-list" +blog-photos-cache +blog-photos-remote))
+      (error "rclone: %s" (string-trim (buffer-string))))))
+
+(defun +blog--build-photos ()
+  "Refresh the photos on R2 and docs/photos.html from the Immich album."
+  (when (+blog--photos-enabled-p)
+    (condition-case err
+        (let* ((album (+blog--immich-album))
+               (photos (+blog--immich-album-photos (alist-get 'id album))))
+          (+blog--download-photos photos)
+          (+blog--upload-photos)
+          (+blog--write-photos-page album photos)
+          (message "Photos: %d from Immich album %S" (length photos) (alist-get 'albumName album)))
+      (error (message "Photos not refreshed (%s); keeping the last Photos page"
+                      (error-message-string err))))))
+
+(defun +blog--write-photos-page (album photos)
+  (let ((base (string-remove-suffix "/" +blog-photos-base-url))
+        (page (+blog--path "docs" "photos.html")))
+    (unless (file-exists-p page) (write-region "" nil page))   ; so its own header shows the tab
+    (with-temp-file page
+      (insert "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+              (format "<title>Photos · %s</title>\n" (xml-escape-string +blog-title))
+              +blog--html-head "\n</head>\n<body>\n"
+              "<div id=\"preamble\" class=\"status\">\n" (+blog--preamble nil) "\n</div>\n"
+              "<div id=\"content\" class=\"content\">\n"
+              "<header><h1 class=\"title\">Photos</h1></header>\n")
+      (let ((about (alist-get 'description album)))
+        (when (and about (not (string-empty-p about)))
+          (insert "<p>" (xml-escape-string about) "</p>\n")))
+      (insert "<div class=\"photos\">\n")
+      (dolist (p photos)
+        (let* ((id (alist-get 'id p))
+               (thumb (file-name-nondirectory (+blog--photo-file id "thumbnail")))
+               (preview (file-name-nondirectory (+blog--photo-file id "preview")))
+               (caption (or (alist-get 'description (alist-get 'exifInfo p)) ""))
+               (date (let ((d (alist-get 'localDateTime p)))
+                       (if d (format-time-string "%-d %b %Y" (date-to-time d)) ""))))
+          (insert (format "<figure><a href=\"%s/%s\"><img src=\"%s/%s\" loading=\"lazy\" alt=\"%s\"></a><figcaption>%s</figcaption></figure>\n"
+                          base preview base thumb (xml-escape-string caption)
+                          (xml-escape-string (if (string-empty-p caption) date caption))))))
+      (insert "</div>\n</div>\n"
+              "<div id=\"postamble\" class=\"status\">\n<footer class=\"site\">❄ pulled from Immich, published from Emacs ☃</footer>\n</div>\n"
+              "</body>\n</html>\n"))))
 
 (provide 'blog)
 ;;; blog.el ends here
