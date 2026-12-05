@@ -167,6 +167,9 @@ figure numbers."
           "<link rel=\"stylesheet\" href=\"/style.css\">\n"
           "<link rel=\"stylesheet\" href=\"/site.css\">\n"
           "<link rel=\"stylesheet\" href=\"/season.css\">\n"
+          ;; apply a saved light/dark choice before the page draws, then add the ☾/☀ button
+          "<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>\n"
+          "<script src=\"/theme.js\" defer></script>\n"
           (if (and section (memq kind '(post blog-home)))
               (format "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"%s\" href=\"/%s/rss.xml\">\n"
                       (xml-escape-string (+blog--section-prop section :title)) section)
