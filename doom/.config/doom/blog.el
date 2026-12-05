@@ -152,6 +152,11 @@
       (delay-mode-hooks (org-mode))
       (org-export-as 'html nil nil t '(:with-toc nil :section-numbers nil :with-title nil)))))
 
+(defun +blog--xml-safe (text)
+  "TEXT without control characters, which XML forbids and which break the feed
+(a stray C-q in a post is enough)."
+  (replace-regexp-in-string (rx (any (0 . 8) 11 12 (14 . 31))) "" text))
+
 (defun +blog--write-rss ()
   "Write docs/rss.xml: the newest posts, in full."
   (let* ((project (assoc "blog-posts" org-publish-project-alist))
@@ -175,9 +180,10 @@
                (url (concat +blog-url (file-name-sans-extension
                                        (file-relative-name file (+blog--path "posts")))
                             ".html"))
-               (body (replace-regexp-in-string "]]>" "]]]]><![CDATA[>" (+blog--post-html-body file))))
+               (body (replace-regexp-in-string "]]>" "]]]]><![CDATA[>"
+                                               (+blog--xml-safe (+blog--post-html-body file)))))
           (insert "  <item>\n"
-                  (format "    <title>%s</title>\n" (xml-escape-string (org-publish-find-title file project)))
+                  (format "    <title>%s</title>\n" (xml-escape-string (+blog--xml-safe (org-publish-find-title file project))))
                   (format "    <link>%s</link>\n    <guid isPermaLink=\"true\">%s</guid>\n" url url)
                   (format "    <pubDate>%s</pubDate>\n" (funcall rfc822 (cdr post)))
                   "    <description><![CDATA[" body "]]></description>\n"
