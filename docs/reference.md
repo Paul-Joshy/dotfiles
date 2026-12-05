@@ -8,16 +8,16 @@ Every package mirrors `$HOME`. Stow links each file to the same path under your 
 |---|---|
 | `bat` | `~/.config/bat/config` |
 | `btop` | `~/.config/btop/btop.conf` |
-| `doom` | `~/.config/doom/{init,config,packages}.el` |
+| `doom` | `~/.config/doom/{init,config,packages}.el`, `job-dashboard.el`, `oil.el` |
 | `ghostty` | `~/.config/ghostty/config.toml` |
 | `htop` | `~/.config/htop/htoprc` |
 | `kitty` | `~/.config/kitty/kitty.conf` |
 | `nvim` | `~/.config/nvim/init.lua`, `nvim-pack-lock.json` |
 | `qutebrowser` | `~/.config/qutebrowser/config.py`, `greasemonkey/`, `styles/` |
 | `scripts` | `~/.local/bin/*` (see [Scripts](#scripts)) |
-| `skyland` | `~/.config/skyland/skyland.toml`, layout scripts, `themes/` |
+| `skyland` | `~/.config/skyland/skyland.toml`, layout, scratchpad and Emacs scripts, `themes/` |
 | `skylandbar` | `~/.config/skylandbar/skylandbar.toml`, `themes/liquid-glass.toml` |
-| `wal` | `~/.config/wal/templates/`, `~/.config/wal/scripts/skylandbar` |
+| `wal` | `~/.config/wal/templates/`, `~/.config/wal/scripts/{skylandbar,browsers}` |
 | `yazi` | `~/.config/yazi/{yazi,keymap}.toml`, `init.lua`, `plugins/`, wallpaper helpers |
 | `zathura` | `~/.config/zathura/zathurarc` |
 | `zsh` | `~/.zshenv` (sets `ZDOTDIR`), `~/.config/zsh/.zshrc` |
@@ -36,15 +36,19 @@ Main mode. `alt` is the Option key.
 | `alt-shift-tab` | Move the workspace to the next monitor |
 | `alt-shift-m` | Move the window to the next monitor |
 | `alt-shift-f` | Fullscreen without outer gaps |
-| `alt-minus` | Toggle the iTerm2 scratchpad |
+| `alt-minus` | Toggle the floating kitty scratchpad |
 | `alt-shift-minus` / `alt-equal` | Shrink / grow the window |
 | `alt-shift-t` | Master layout for this workspace |
 | `alt-shift-enter` | Swap with the master window |
 | `alt-shift-v` | Floating layout for this workspace |
 | `alt-shift-r` | `skyland env` |
-| `alt-enter` | Open kitty |
+| `alt-enter` | New tiled kitty window |
+| `alt-e` | Open Emacs (starts on the job dashboard) |
+| `alt-shift-e` | Open Emacs with Claude showing |
 | `alt-shift-space` | Open Terminal |
-| `alt-b` / `alt-z` | Open Brave / Zen |
+| `alt-b` / `alt-z` / `alt-s` | Open Brave / Zen / Safari |
+| `alt-shift-b` / `alt-shift-z` / `alt-shift-s` | Toggle a floating Brave / Zen / Safari window |
+| `alt-shift-o` | Toggle hover focus |
 | `alt-d` | Cyberdeck launcher |
 | `alt-shift-d` / `alt-shift-a` / `alt-shift-n` | Cyberdeck HUD / audio / messages |
 | `alt-shift-;` | Enter service mode |
@@ -56,6 +60,23 @@ Service mode (after `alt-shift-;`):
 | `esc` | Reload the config and return to main mode |
 | `backspace` | Close every window except the focused one |
 | `alt-shift-h/j/k/l` | Join with the window on that side |
+
+## Doom Emacs
+
+Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (the tracker CSV and `STATUS.md`) and never writes to it.
+
+| Keys | Action |
+|---|---|
+| `SPC o j` | Job-hunt dashboard |
+| `RET` / `s` / `t` / `c` / `o` / `gr` | On the dashboard: open the link at point / STATUS.md / tracker / Claude in the job workspace / jobberwocky / refresh |
+| `SPC o c` | Show Claude for this project, starting it if needed |
+| `SPC C` (or `C-c c`) then `r` / `o` / `x` / `t` / `m` | Send region or buffer / send this file / ask with file and line / toggle the panel / all commands |
+| `-` | Open this file's directory as an editable list; in a directory, go up |
+| `RET` | Open the file or directory at point |
+| `dd` / `o` | Mark for deletion / new file (end with `/` for a directory) |
+| `:w` / `C-c C-k` / `q` | Apply renames, moves and deletions / discard / close |
+
+Rename a file by editing its name; type `sub/name` to move it. Deletions ask for confirmation when you save.
 
 ## Yazi keybindings
 
@@ -77,6 +98,7 @@ All live in `scripts/.local/bin/`.
 | `wallpaper` | `wallpaper <image>...` | Sets the wallpaper only |
 | `wal-apply-all` | `wal-apply-all <image>` | Generates a palette and reloads kitty, the bar and yazi |
 | `wal-reload` | `wal-reload` | Reapplies the current palette without changing the wallpaper |
+| `emacs` | `emacs [args]` | Runs Emacs.app (the Homebrew `emacs-mac` build is broken) |
 | `skylandbar-network-speed` | run by Skylandbar | Updates the bar's upload and download rates from macOS interface counters |
 | `jrnl-fzf` | `jrnl-fzf [query]` | Fuzzy-finds whole jrnl entries and copies the chosen one to the clipboard |
 

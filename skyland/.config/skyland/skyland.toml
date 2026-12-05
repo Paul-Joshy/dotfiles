@@ -217,6 +217,8 @@ run = 'exec-and-forget $HOME/.config/skyland/float-new-window.sh'
     alt-b = 'exec-and-forget open -a "Brave Browser"'
     alt-z = 'exec-and-forget open -a "Zen"'
     alt-s = 'exec-and-forget open -a "Safari"'
+    alt-e = 'exec-and-forget open -a "Emacs"'  # Emacs (opens to the job dashboard)
+    alt-shift-e = 'exec-and-forget $HOME/.config/skyland/emacs-claude.sh'  # Emacs with Claude open
     # Floating browser windows, toggled like alt-minus kitty (see float-toggle.sh)
     alt-shift-b = '''exec-and-forget $HOME/.config/skyland/float-toggle.sh brave com.brave.Browser open -na "Brave Browser" --args --new-window'''
     alt-shift-z = '''exec-and-forget $HOME/.config/skyland/float-toggle.sh zen app.zen-browser.zen /Applications/Zen.app/Contents/MacOS/zen --new-window'''

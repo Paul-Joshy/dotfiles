@@ -73,3 +73,44 @@
 ;;
 ;; You can also try 'gd' (or 'C-c c d') to jump to their definition and see how
 ;; they are implemented.
+
+;; ── Claude Code ─────────────────────────────────────────────────────
+;; SPC C (or C-c c) is the Claude prefix:
+;;   c start · r send region/buffer · o send this file · x ask with file:line
+;;   t toggle window · m menu of everything · k kill
+;; SPC o c opens Claude for this project, or shows it if it's already running.
+(use-package! claude-code
+  :hook (doom-after-init . claude-code-mode)
+  :config
+  (map! "C-c c" claude-code-command-map
+        :leader :desc "Claude" "C" claude-code-command-map)
+  ;; Claude's buffer on the right, kept open until you close it
+  (set-popup-rule! "^\\*claude" :side 'right :size 0.42 :select t :quit nil :ttl nil))
+
+(defun +paul/claude-dwim ()
+  "Show Claude for this project, starting it if it isn't running."
+  (interactive)
+  (require 'claude-code)
+  (if (and (fboundp 'claude-code--find-claude-buffers-for-directory)
+           (claude-code--find-claude-buffers-for-directory (claude-code--directory)))
+      (claude-code-switch-to-buffer)
+    (claude-code '(4))))
+
+(map! :leader :desc "Claude" "o c" #'+paul/claude-dwim)
+
+;; Keys in the Claude terminal go to Claude (Esc included), not to evil.
+;; C-z switches evil on and off there if you want to move around.
+(after! eat
+  (set-evil-initial-state! 'eat-mode 'emacs))
+
+;; ── Job hunt dashboard: what Emacs opens to ─────────────────────────
+(load! "job-dashboard")
+(setq initial-buffer-choice #'job-dashboard)
+(map! :leader :desc "Job hunt dashboard" "o j" #'job-dashboard)
+
+;; ── Files, oil.nvim style: - opens the directory as an editable list ─
+(load! "oil")
+
+;; ── Server, so skyland keys can talk to a running Emacs ─────────────
+(add-hook 'emacs-startup-hook
+          (lambda () (require 'server) (unless (server-running-p) (server-start))))

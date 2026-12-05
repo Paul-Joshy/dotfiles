@@ -1,0 +1,4 @@
+#!/bin/sh
+# Use Emacs.app (Homebrew cask emacs-app). The Homebrew emacs-mac@29 build in
+# /opt/homebrew/bin is broken: it links against a libxml2 that was upgraded away.
+exec /Applications/Emacs.app/Contents/MacOS/Emacs "$@"

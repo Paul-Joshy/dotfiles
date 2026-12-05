@@ -5,6 +5,7 @@ typeset -U path
 path=(
   "$HOME/.local/bin"
   "$HOME/.cargo/bin"          # Rust: binaries from `cargo install`
+  "$HOME/.config/emacs/bin"   # Doom Emacs: the `doom` command
   "$HOME/.opencode/bin"
   $path
   "$HOME/go/bin"              # Go: binaries from `go install`

@@ -52,3 +52,16 @@
 ;; (unpin! pinned-package another-pinned-package)
 ;; ...Or *all* packages (NOT RECOMMENDED; will likely break things)
 ;; (unpin! t)
+
+;; Claude Code in an Emacs buffer (claude-code.el), on the eat terminal backend
+(package! inheritenv :recipe (:host github :repo "purcell/inheritenv"))
+(package! eat
+  :recipe (:host codeberg :repo "akib/emacs-eat"
+           :files ("*.el" ("term" "term/*.el") "*.texi"
+                   "*.ti" ("terminfo/e" "terminfo/e/*")
+                   ("terminfo/65" "terminfo/65/*")
+                   ("integration" "integration/*")
+                   (:exclude ".dir-locals.el" "*-tests.el"))))
+(package! claude-code
+  :recipe (:host github :repo "stevemolitor/claude-code.el" :branch "main"
+           :files ("*.el" (:exclude "images/*"))))
