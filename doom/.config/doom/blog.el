@@ -834,8 +834,6 @@ Every way of saving (:w, :wq, :x, ZZ, C-x C-s) runs this. Drafts don't."
 (defun +blog/find-file () (interactive) (let ((default-directory (file-name-as-directory (+blog--site)))) (call-interactively #'find-file)))
 (defun +blog/open-folder () (interactive) (dired (+blog--site)))
 
-
-
 ;;; Camera reel: a photo page fed by an Immich album, stored on Neocities
 ;;
 ;; Publishing refreshes a local copy of the album (Immich's own web-size
@@ -1188,9 +1186,6 @@ put the photos and their page into docs/."
       "RET" #'push-button
       "f" (cmd! (let ((tgt +blog--picker-target)) (quit-window) (+blog--pick-file tgt)))
       "q" #'quit-window)
-
-
-
 
 ;;; buku: one bookmark per live page, titled with its headings, for `bk'
 

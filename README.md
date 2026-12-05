@@ -36,7 +36,7 @@ The docs follow [Diátaxis](https://diataxis.fr/): each page does one job.
 | `scripts` | Small tools in `~/.local/bin`: wallpaper and theme scripts, `jrnl-fzf`, a network-speed widget |
 | `zsh` | Shell: aliases, zoxide, fzf, plugins (`ZDOTDIR` lives in `~/.config/zsh`) |
 | `nvim` | Neovim, configured in Lua |
-| `doom` | Doom Emacs: opens to a job-hunt dashboard, Claude Code in a side panel, oil.nvim-style file editing on `-` |
+| `doom` | Doom Emacs, all in one explained file (`config.org`; saving it writes the `.el` files): opens to a job-hunt dashboard, Claude Code in a side panel |
 | `yazi` | Terminal file manager, with plugins that set the wallpaper from the file you are on |
 | `kitty`, `ghostty` | Terminals |
 | `qutebrowser` | Keyboard-driven browser, coloured from Xresources |

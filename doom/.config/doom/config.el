@@ -157,3 +157,16 @@ Run in a frame just made by `emacsclient -c'."
 
 ;; SPC . opens the file manager (dirvish) in this file's folder
 (map! :leader :desc "File manager" "." #'dirvish)
+
+;; ── This setup is written in config.org ──────────────────────────────
+;; Saving config.org writes init.el, config.el, blog.el and the rest from it.
+(defun +paul/tangle-config-h ()
+  "After saving config.org, write every file from its code blocks."
+  (when (and buffer-file-name
+             (string= (file-truename buffer-file-name)
+                      (file-truename (expand-file-name "config.org" doom-user-dir))))
+    (let ((org-confirm-babel-evaluate nil)
+          (inhibit-message t))
+      (org-babel-tangle))
+    (message "config.org: files written. Restart Emacs to use them (doom sync first if init.el or packages.el changed)")))
+(add-hook 'after-save-hook #'+paul/tangle-config-h)
