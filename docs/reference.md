@@ -8,7 +8,7 @@ Every package mirrors `$HOME`. Stow links each file to the same path under your 
 |---|---|
 | `bat` | `~/.config/bat/config` |
 | `btop` | `~/.config/btop/btop.conf` |
-| `doom` | `~/.config/doom/{init,config,packages}.el`, `job-dashboard.el`, `oil.el` |
+| `doom` | `~/.config/doom/{init,config,packages}.el`, `job-dashboard.el`, `oil.el`, `themes/doom-wal-theme.el` |
 | `ghostty` | `~/.config/ghostty/config.toml` |
 | `htop` | `~/.config/htop/htoprc` |
 | `kitty` | `~/.config/kitty/kitty.conf` |
@@ -62,6 +62,8 @@ Service mode (after `alt-shift-;`):
 | `alt-shift-h/j/k/l` | Join with the window on that side |
 
 ## Doom Emacs
+
+Emacs runs as a daemon, so `alt-e` and `alt-shift-e` open a window on it instantly with `emacsclient` (if no daemon is running, the first press starts one). Its theme, `doom-wal`, takes its colours from the current pywal palette and reloads when `wal` runs.
 
 Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (the tracker CSV and `STATUS.md`) and never writes to it.
 

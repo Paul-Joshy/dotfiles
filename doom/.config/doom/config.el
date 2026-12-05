@@ -32,7 +32,13 @@
 ;; There are two ways to load a theme. Both assume the theme is installed and
 ;; available. You can either set `doom-theme' or manually load a theme with the
 ;; `load-theme' function. This is the default:
-(setq doom-theme 'doom-one)
+;; Colours follow pywal: themes/doom-wal-theme.el reads ~/.cache/wal/colors.json
+(setq doom-theme 'doom-wal)
+
+(defun +paul/wal-reload ()
+  "Reload the pywal theme after the palette changes (run by the wal hook)."
+  (interactive)
+  (load-theme 'doom-wal t))
 
 ;; This determines the style of line numbers in effect. If set to `nil', line
 ;; numbers are disabled. For relative line numbers, set this to `relative'.
@@ -111,6 +117,15 @@
 ;; ── Files, oil.nvim style: - opens the directory as an editable list ─
 (load! "oil")
 
-;; ── Server, so skyland keys can talk to a running Emacs ─────────────
+;; ── Server and new windows ──────────────────────────────────────────
+;; Emacs runs as a daemon from login (launchd: org.gnu.emacs.daemon), and the
+;; skyland keys open windows on it with emacsclient, so opening is instant.
+;; Started any other way, Emacs runs the server itself.
 (add-hook 'emacs-startup-hook
           (lambda () (require 'server) (unless (server-running-p) (server-start))))
+
+(defun +paul/new-frame-dashboard ()
+  "Show the dashboard in the selected frame and give it focus.
+Run in a frame just made by `emacsclient -c'."
+  (switch-to-buffer (job-dashboard))
+  (select-frame-set-input-focus (selected-frame)))
