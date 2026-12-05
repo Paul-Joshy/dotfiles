@@ -28,7 +28,6 @@ file writes all of them out again (that's called /tangling/), so:
 | =job-dashboard.el=   | The startpage Emacs opens to                                  |
 | =blog.el=            | The website: building and publishing accapaula.neocities.org |
 | =neocities-sync.rb=  | The Ruby script that uploads the site to Neocities            |
-| =oil.el=             | Editing folders as text, oil.nvim style (not switched on)     |
 
 The code comments are kept as they were, so the =.el= files read fine on their own too.
 
@@ -261,6 +260,8 @@ After changing this block, run =doom sync= and restart Emacs.
 Packages Doom doesn't include, fetched straight from where they're developed:
 
 - *claude-code* runs Claude Code inside Emacs, in a panel on the right.
+- *dirvish* is switched *off*: Doom puts it in place of Dired (a panel layout with a
+  preview), and you prefer plain Dired.
 - *eat* is the terminal it runs in, and *inheritenv* passes your shell's settings (PATH and
   so on) to it.
 
@@ -334,6 +335,9 @@ After changing this block, run =doom sync= and restart Emacs.
 (package! claude-code
   :recipe (:host github :repo "stevemolitor/claude-code.el" :branch "main"
            :files ("*.el" (:exclude "images/*"))))
+
+;; Plain Dired instead of Doom's dirvish layout
+(package! dirvish :disable t)
 
 #+end_src
 
@@ -558,19 +562,66 @@ Camera reel; set it to =nil= to switch the Camera reel off.
 (setq +blog-photos-album "blog")
 #+end_src
 
-** The file manager
-Folders show just the names; press =(= to show sizes, dates and permissions. =SPC .=
-opens the file manager (dirvish) on the folder you're in.
+** The file manager: plain Dired with Vim keys
+Folders open in plain Dired: one line per file, just the names (=(= shows sizes, dates
+and permissions). =-= opens the folder of the file you're in, and =SPC .= does the same.
+In a folder:
+
+| Key       | Does                                                     |
+|-----------+----------------------------------------------------------|
+| =-= or =h=    | Go up a folder                                           |
+| =RET= or =l=  | Open the file or folder                                  |
+| =j= / =k=     | Down / up, as in Vim                                     |
+| =d=         | Mark for deletion (=x= then deletes everything marked)    |
+| =D=         | Delete now (asks first)                                  |
+| =m= / =u= / =U= | Mark / unmark / unmark everything                    |
+| =R=         | Rename or move (the marked files, or the one at the cursor) |
+| =C=         | Copy                                                     |
+| =a=         | New file                                                 |
+| =+=         | New folder                                               |
+| =i=         | Edit the names as text; =:w= renames them all at once    |
+| =(=         | Show or hide the details                                 |
+| =gr=        | Refresh                                                  |
+| =q=         | Close                                                    |
+
+Deleting moves files to the Trash, so a mistake can be undone from Finder.
 
 #+begin_src emacs-lisp :tangle config.el
+;; ── Files: plain Dired with Vim keys ────────────────────────────────
 ;; Dired shows just the file names; press ( to toggle the details
 (add-hook 'dired-mode-hook #'dired-hide-details-mode)
 
-;; Doom only hides details in dirvish's own views; hide them in every folder (the - view too)
-(after! dirvish (setq dirvish-hide-details t))
+(setq delete-by-moving-to-trash t        ; deleted files go to the Trash
+      dired-dwim-target t                ; copy/move suggests the other Dired window
+      dired-kill-when-opening-new-dired-buffer t)   ; one Dired buffer, not one per folder
 
-;; SPC . opens the file manager (dirvish) in this file's folder
-(map! :leader :desc "File manager" "." #'dirvish)
+;; Doom's own Vim keys for Dired (evil-collection) are set up when Dired first opens;
+;; these go on right after, so they win
+(defun +paul/dired-keys-h (mode &rest _)
+  (when (eq mode 'dired)
+    (map! :map dired-mode-map
+          :n "-"   #'dired-up-directory
+          :n "h"   #'dired-up-directory
+          :n "l"   #'dired-find-file
+          :n "RET" #'dired-find-file
+          :n "d"   #'dired-flag-file-deletion
+          :n "x"   #'dired-do-flagged-delete
+          :n "D"   #'dired-do-delete
+          :n "m"   #'dired-mark
+          :n "u"   #'dired-unmark
+          :n "U"   #'dired-unmark-all-marks
+          :n "R"   #'dired-do-rename
+          :n "C"   #'dired-do-copy
+          :n "a"   #'dired-create-empty-file
+          :n "+"   #'dired-create-directory
+          :n "i"   #'dired-toggle-read-only
+          :n "("   #'dired-hide-details-mode
+          :n "gr"  #'revert-buffer
+          :n "q"   #'quit-window)))
+(add-hook 'evil-collection-setup-hook #'+paul/dired-keys-h)
+
+;; SPC . opens this file's folder too
+(map! :leader :desc "This folder" "." #'dired-jump)
 #+end_src
 
 ** Writing the files from this one
@@ -2484,157 +2535,4 @@ end
 
 puts "#{uploads.size} uploaded, #{deletes.size} deleted, #{wanted.size - uploads.size} unchanged#{dry_run ? ' (dry run)' : ''}"
 exit(failed ? 1 : 0)
-#+end_src
-
-* oil.el: editing folders as text (switched off)
-Edit a folder like a text file, in the style of oil.nvim: rename by editing a name,
-=dd= to delete, =o= for a new file, =:w= to apply. *It isn't loaded right now*: config.el
-binds =-= to plain Dired instead. To switch it on, add =(load! "oil")= to config.el.
-
-#+begin_src emacs-lisp :tangle oil.el
-;;; oil.el --- edit directories as text, in the spirit of oil.nvim -*- lexical-binding: t; -*-
-;;
-;; Built on Dired and its editable mode, WDired. A directory opens as a list of
-;; names you edit like any buffer, then save:
-;;
-;;   -      open this file's directory, cursor on the file; in a directory, go up
-;;   RET    open the file or directory at point
-;;   edit   change a name to rename it; type a path (sub/name) to move it
-;;   dd     delete (marks the line; you confirm on save)
-;;   o      new file; end the name with / for a directory
-;;   (      show or hide the details (size, date, permissions)
-;;   :w     apply the changes · C-c C-k discard them · q close
-;;
-;; Unlike oil.nvim, new files are created with `o' rather than by typing a new
-;; line, because WDired only lets you edit existing names.
-
-(require 'dired)
-(require 'wdired)
-
-(defun oil--editing-p () (eq major-mode 'wdired-mode))
-
-(defun oil--dirty-p ()
-  (and (oil--editing-p)
-       (boundp 'wdired--old-content)
-       (not (string= (buffer-string) wdired--old-content))))
-
-(defun oil--enter ()
-  "Make the current Dired buffer editable, with details hidden (even in a
-buffer that was left showing them)."
-  (when (memq major-mode '(dired-mode wdired-mode))
-    (dired-hide-details-mode 1))
-  (when (eq major-mode 'dired-mode)
-    (wdired-change-to-wdired-mode)
-    (when (bound-and-true-p evil-local-mode) (evil-normal-state))))
-
-(defun oil--leave ()
-  "Back to plain Dired; refuse if there are unsaved edits."
-  (when (oil--editing-p)
-    (when (oil--dirty-p)
-      (user-error "Unsaved changes: :w applies them, C-c C-k discards them"))
-    (wdired-change-to-dired-mode)))
-
-(defun oil-open ()
-  "Open the file or directory at point."
-  (interactive)
-  (oil--leave)
-  (unwind-protect (dired-find-file) (oil--enter)))
-
-(defun oil-up ()
-  "Go to the parent directory."
-  (interactive)
-  (oil--leave)
-  (unwind-protect (dired-up-directory) (oil--enter)))
-
-(defun oil-jump ()
-  "Open the current file's directory, or go up from a directory."
-  (interactive)
-  (if (memq major-mode '(dired-mode wdired-mode))
-      (oil-up)
-    (dired-jump)
-    (oil--enter)))
-
-(defun oil-save ()
-  "Apply renames and moves, then delete what was marked, after confirming."
-  (interactive)
-  (when (oil--editing-p)
-    (wdired-finish-edit)
-    (dired-do-flagged-delete t)
-    (oil--enter)))
-
-(defun oil-discard ()
-  "Throw away the edits."
-  (interactive)
-  (when (oil--editing-p)
-    (wdired-abort-changes)
-    (oil--enter)))
-
-(defun oil--name-bounds ()
-  "Start and end of the file name on this line, or nil."
-  ;; Emacs 30's WDired marks up a line only when it is first edited.
-  (wdired--before-change-fn (line-beginning-position) (line-end-position))
-  (let* ((bol (line-beginning-position))
-         (eol (line-end-position))
-         (mark (next-single-property-change bol 'old-name nil eol)))
-    (when (and mark (< mark eol) (get-text-property mark 'old-name))
-      (let ((beg (1+ mark)))
-        (cons beg (next-single-property-change beg 'end-name nil eol))))))
-
-(defun oil--clear-names (beg end)
-  "Clear the names on the lines from BEG to END, which marks them for deletion."
-  (let ((end (copy-marker end)))        ; clearing names shrinks the buffer
-    (save-excursion
-      (goto-char beg)
-      (while (and (< (point) end) (not (eobp)))
-        (when-let ((bounds (oil--name-bounds)))
-          (delete-region (car bounds) (cdr bounds)))
-        (forward-line 1)))
-    (set-marker end nil)))
-
-(defun oil-create (name)
-  "Create NAME here: a directory if it ends in /, otherwise an empty file."
-  (interactive (list (read-string "New file (end with / for a directory): ")))
-  (oil--leave)
-  (let ((path (expand-file-name name (dired-current-directory))))
-    (if (string-suffix-p "/" name)
-        (make-directory path t)
-      (make-empty-file path t))
-    (revert-buffer)
-    (dired-goto-file (directory-file-name path))
-    (oil--enter)))
-
-(defun oil-quit ()
-  "Close the directory buffer."
-  (interactive)
-  (oil--leave)
-  (quit-window))
-
-;; dd on whole lines marks them for deletion instead of deleting text
-(define-advice evil-delete (:around (fn beg end &optional type &rest args) oil)
-  (if (and (oil--editing-p) (eq type 'line))
-      (oil--clear-names beg end)
-    (apply fn beg end type args)))
-
-;; :w applies the edits
-(define-advice evil-write (:around (fn &rest args) oil)
-  (if (oil--editing-p) (oil-save) (apply fn args)))
-
-(map! :n "-" #'oil-jump
-      :map dired-mode-map
-      :n "-"   #'oil-up
-      :n "RET" #'oil-open
-      :n "o"   #'oil-create
-      :n "i"   #'oil--enter
-      :map wdired-mode-map
-      :n "("   #'dired-hide-details-mode   ; show or hide the details, as in plain Dired
-      :n "-"   #'oil-up
-      :n "RET" #'oil-open
-      :n "o"   #'oil-create
-      :n "q"   #'oil-quit
-      "C-c C-c" #'oil-save
-      "C-c C-k" #'oil-discard
-      "C-x C-s" #'oil-save)
-
-(provide 'oil)
-;;; oil.el ends here
 #+end_src

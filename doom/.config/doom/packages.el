@@ -65,3 +65,6 @@
 (package! claude-code
   :recipe (:host github :repo "stevemolitor/claude-code.el" :branch "main"
            :files ("*.el" (:exclude "images/*"))))
+
+;; Plain Dired instead of Doom's dirvish layout
+(package! dirvish :disable t)

@@ -154,14 +154,41 @@ Run in a frame just made by `emacsclient -c'."
 ;; stored on Neocities. Set to nil to switch it off.
 (setq +blog-photos-album "blog")
 
+;; ── Files: plain Dired with Vim keys ────────────────────────────────
 ;; Dired shows just the file names; press ( to toggle the details
 (add-hook 'dired-mode-hook #'dired-hide-details-mode)
 
-;; Doom only hides details in dirvish's own views; hide them in every folder (the - view too)
-(after! dirvish (setq dirvish-hide-details t))
+(setq delete-by-moving-to-trash t        ; deleted files go to the Trash
+      dired-dwim-target t                ; copy/move suggests the other Dired window
+      dired-kill-when-opening-new-dired-buffer t)   ; one Dired buffer, not one per folder
 
-;; SPC . opens the file manager (dirvish) in this file's folder
-(map! :leader :desc "File manager" "." #'dirvish)
+;; Doom's own Vim keys for Dired (evil-collection) are set up when Dired first opens;
+;; these go on right after, so they win
+(defun +paul/dired-keys-h (mode &rest _)
+  (when (eq mode 'dired)
+    (map! :map dired-mode-map
+          :n "-"   #'dired-up-directory
+          :n "h"   #'dired-up-directory
+          :n "l"   #'dired-find-file
+          :n "RET" #'dired-find-file
+          :n "d"   #'dired-flag-file-deletion
+          :n "x"   #'dired-do-flagged-delete
+          :n "D"   #'dired-do-delete
+          :n "m"   #'dired-mark
+          :n "u"   #'dired-unmark
+          :n "U"   #'dired-unmark-all-marks
+          :n "R"   #'dired-do-rename
+          :n "C"   #'dired-do-copy
+          :n "a"   #'dired-create-empty-file
+          :n "+"   #'dired-create-directory
+          :n "i"   #'dired-toggle-read-only
+          :n "("   #'dired-hide-details-mode
+          :n "gr"  #'revert-buffer
+          :n "q"   #'quit-window)))
+(add-hook 'evil-collection-setup-hook #'+paul/dired-keys-h)
+
+;; SPC . opens this file's folder too
+(map! :leader :desc "This folder" "." #'dired-jump)
 
 ;; ── This setup is written in config.org ──────────────────────────────
 ;; Saving config.org writes init.el, config.el, blog.el and the rest from it.
