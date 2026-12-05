@@ -5,16 +5,17 @@
 ;;                   folder/index.org  becomes /folder/ (any depth, any layout)
 ;;                   anything else (images, css, hand-written .html pages with
 ;;                   scripts, ...) is published exactly as it is
-;;   ~/blog/site/posts/  the blog: dated posts, a generated list, an RSS feed,
-;;                   older/newer links. posts/index.org is its home page (keep
-;;                   its #+INCLUDE line, which adds the generated list)
+;;   blog sections   folders listed in `+blog-sections' (posts/, claudes-corner/)
+;;                   get dated posts, a generated list, their own RSS feed and
+;;                   older/newer links. Their index.org is the section's home
+;;                   page (keep its #+INCLUDE line, which adds the list)
 ;;   ~/blog/drafts/  private: never pushed or published
 ;;   ~/blog/docs/    the built site, uploaded to Neocities (generated)
 ;;
 ;; Saving any Org file in site/ publishes: build, commit, upload what changed
 ;; to Neocities (neocities-sync.rb), back the repo up to a private GitHub repo.
 ;;
-;; SPC n w  n new post · N new page · d new draft · m move this draft into posts
+;; SPC n w  n new blog post · N new page · d new draft · m move this draft into a blog
 ;;          v preview locally · p publish · o open the live site
 ;;          f find a site file · w open the site folder
 ;;
@@ -27,10 +28,10 @@
 ;;                       written; without one, the whole line links to
 ;;                       #+back_url. "none" hides it.
 ;;   #+back_url: /       where a plain #+back line points
-;;   #+nav: none | show  links at the top (posts show them, pages don't)
+;;   #+nav: none | show  links at the top (blog posts show them, pages don't)
 ;;   #+redirect_from: /old.html   old addresses that should land here
-;;   posts only:
-;;   #+date: <2026-12-05 Sat>
+;;   blog posts only:
+;;   #+date: <2026-12-05 Sat>     (add a time, <2026-12-05 Sat 18:00>, to order same-day posts)
 ;;   #+older: … / #+newer: …      your own older/newer link, or "none"
 ;;   #+unlisted: t       published, but not in the post list or the feed
 ;;
@@ -40,23 +41,34 @@
 (require 'xml)   ; xml-escape-string
 
 (defvar +blog-dir (expand-file-name "~/blog/"))
-(defvar +blog-url "https://accapaula.neocities.org/posts/" "The blog's address (for the feed).")
 (defvar +blog-site-url "https://accapaula.neocities.org/")
 (defvar +blog-sync-script (expand-file-name "neocities-sync.rb" (file-name-directory (or load-file-name buffer-file-name))))
-(defvar +blog-title "Paul's personal blog")
+
+(defvar +blog-sections
+  '(("posts" :title "Paul's personal blog" :nav "posts")
+    ("claudes-corner" :title "Claude's corner" :nav "claude's corner"))
+  "Folders of site/ that are blogs. Add one here to start another.")
 
 (defun +blog--path (&rest parts) (apply #'file-name-concat +blog-dir parts))
 (defun +blog--site (&rest parts) (apply #'file-name-concat +blog-dir "site" parts))
-(defun +blog--posts (&rest parts) (apply #'file-name-concat +blog-dir "site" "posts" parts))
+(defun +blog--section-dir (section &rest parts) (apply #'file-name-concat +blog-dir "site" section parts))
+(defun +blog--posts (&rest parts) (apply #'+blog--section-dir "posts" parts))
+(defun +blog--section-prop (section prop) (plist-get (cdr (assoc section +blog-sections)) prop))
+(defun +blog--section-url (section) (concat +blog-site-url section "/"))
+(defun +blog--project (section) (assoc (concat "blog-" section) org-publish-project-alist))
+
+(defun +blog--section-of (file)
+  "The blog section FILE belongs to, or nil."
+  (seq-find (lambda (s) (file-in-directory-p file (+blog--section-dir s)))
+            (mapcar #'car +blog-sections)))
 
 (defvar +blog-photos-album nil
   "Name of the Immich album shown on the Photos page, or nil for no Photos page.")
 
 ;;; Page frame
 
-(defvar +blog-default-back "← all posts" "Closing line of a post, unless it sets #+back.")
-(defvar +blog-default-back-url "/posts/")
-(defvar +blog-home-back "Take me home" "Closing line of the blog's home page.")
+(defvar +blog-default-back "← all posts" "Closing line of a blog post, unless it sets #+back.")
+(defvar +blog-home-back "Take me home" "Closing line of a blog's home page.")
 (defvar +blog-page-back "← home" "Closing line of other pages.")
 
 (org-export-define-derived-backend 'blog-html 'html
@@ -142,40 +154,45 @@ figure numbers."
 
 (defun +blog--kind (file)
   "What FILE is: `post', `blog-home', `site-home' or `page'."
-  (let ((name (file-name-nondirectory file)))
-    (cond ((file-in-directory-p file (+blog--posts))
-           (if (and (equal name "index.org") (equal (file-name-directory file) (file-name-as-directory (+blog--posts))))
+  (let ((section (+blog--section-of file)))
+    (cond (section
+           (if (equal (expand-file-name file) (expand-file-name (+blog--section-dir section "index.org")))
                'blog-home 'post))
           ((equal (expand-file-name file) (expand-file-name (+blog--site "index.org"))) 'site-home)
           (t 'page))))
 
-(defun +blog--head (kind)
+(defun +blog--head (kind section)
   (concat "<meta charset=\"utf-8\">\n"
           "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
           "<link rel=\"stylesheet\" href=\"/style.css\">\n"
           "<link rel=\"stylesheet\" href=\"/site.css\">\n"
           "<link rel=\"stylesheet\" href=\"/season.css\">\n"
-          (if (memq kind '(post blog-home))
-              (format "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"%s\" href=\"/posts/rss.xml\">\n"
-                      (xml-escape-string +blog-title))
+          (if (and section (memq kind '(post blog-home)))
+              (format "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"%s\" href=\"/%s/rss.xml\">\n"
+                      (xml-escape-string (+blog--section-prop section :title)) section)
             "")))
 
-(defun +blog--listed-posts ()
-  "Listed posts, newest first."
-  (let ((project (assoc "blog-posts" org-publish-project-alist)))
+(defun +blog--post-files (section)
+  "SECTION's posts for its feed and older/newer links (not its home, not unlisted ones)."
+  (seq-remove (lambda (f) (or (member (file-name-nondirectory f) '("index.org" "posts-list.org"))
+                              (+blog--unlisted-p f)))
+              (org-publish-get-base-files (+blog--project section))))
+
+(defun +blog--listed-posts (section)
+  "SECTION's listed posts, newest first."
+  (let ((project (+blog--project section)))
     (seq-sort-by (lambda (f) (org-publish-find-date f project))
                  (lambda (a b) (time-less-p b a))
-                 (+blog--post-files))))
+                 (+blog--post-files section))))
 
-(defun +blog--neighbour-link (file target arrow-first)
-  (let* ((project (assoc "blog-posts" org-publish-project-alist))
-         (href (file-relative-name (concat (file-name-sans-extension target) ".html")
+(defun +blog--neighbour-link (section file target arrow-first)
+  (let* ((href (file-relative-name (concat (file-name-sans-extension target) ".html")
                                    (file-name-directory file)))
-         (title (xml-escape-string (org-publish-find-title target project))))
+         (title (xml-escape-string (org-publish-find-title target (+blog--project section)))))
     (format "<a href=\"%s\">%s</a>" href (if arrow-first (concat "← " title) (concat title " →")))))
 
-(defun +blog--older-newer (file info)
-  (let* ((posts (+blog--listed-posts))
+(defun +blog--older-newer (section file info)
+  (let* ((posts (+blog--listed-posts section))
          (tail (member file posts))
          (older (and tail (cadr tail)))
          (newer (and tail (car (last (seq-take-while (lambda (f) (not (equal f file))) posts)))))
@@ -184,16 +201,16 @@ figure numbers."
                    (cond ((equal typed "none") nil)
                          (typed (format "<span class=\"%s\">%s</span>" class (org-export-data (plist-get info prop) info)))
                          (default-target (format "<span class=\"%s\">%s</span>" class
-                                                 (+blog--neighbour-link file default-target arrow-first)))))))
+                                                 (+blog--neighbour-link section file default-target arrow-first)))))))
          (o (funcall part :older older t "older"))
          (n (funcall part :newer newer nil "newer")))
     (when (or o n)
       (format "<nav class=\"older-newer\">%s%s</nav>\n" (or o "") (or n "")))))
 
-(defun +blog--back-line (info kind)
+(defun +blog--back-line (info kind section)
   (let* ((typed (+blog--keyword info :back))
          (default-text (pcase kind ('post +blog-default-back) ('blog-home +blog-home-back) (_ +blog-page-back)))
-         (url (or (+blog--keyword info :back-url) (if (eq kind 'post) +blog-default-back-url "/"))))
+         (url (or (+blog--keyword info :back-url) (if (eq kind 'post) (concat "/" section "/") "/"))))
     (cond ((equal typed "none") nil)
           ((and (null typed) (eq kind 'site-home)) nil)       ; the home page has nowhere to go back to
           ((and typed (string-match-p "\\[\\[" typed))
@@ -202,39 +219,44 @@ figure numbers."
                      (if typed (org-export-data (plist-get info :back) info)
                        (xml-escape-string default-text)))))))
 
-(defun +blog--nav (info &optional kind)
-  (let ((typed (+blog--keyword info :nav)))
+(defun +blog--nav (info &optional kind section)
+  (let ((typed (+blog--keyword info :nav))
+        (section (or section "posts")))
     (when (if typed (not (equal typed "none")) (memq kind '(post blog-home)))
-      (format "<nav class=\"crumbs\"><a href=\"/\">home</a> · <a href=\"/posts/\">posts</a>%s · <a href=\"/posts/rss.xml\">rss</a></nav>\n"
-              (if (and (+blog--photos-enabled-p) (file-exists-p (+blog--path "docs" "posts" "photos.html")))
-                  " · <a href=\"/posts/photos.html\">photos</a>" "")))))
+      (format "<nav class=\"crumbs\"><a href=\"/\">home</a> · <a href=\"/%s/\">%s</a>%s · <a href=\"/%s/rss.xml\">rss</a></nav>\n"
+              section (xml-escape-string (+blog--section-prop section :nav))
+              (if (and (equal section "posts") (+blog--photos-enabled-p)
+                       (file-exists-p (+blog--path "docs" "posts" "photos.html")))
+                  " · <a href=\"/posts/photos.html\">photos</a>" "")
+              section))))
 
 (defun +blog--template (contents info)
   (let* ((file (plist-get info :input-file))
          (kind (+blog--kind file))
+         (section (+blog--section-of file))
          (unlisted (equal (+blog--keyword info :unlisted) "t"))
          (title (org-export-data (plist-get info :title) info))
          (title-text (replace-regexp-in-string "<[^>]+>" "" title))
          (tab (or (+blog--keyword info :tab)
-                  (if (eq kind 'post) (concat title-text " · " +blog-title) title-text)))
+                  (if (eq kind 'post) (concat title-text " · " (+blog--section-prop section :title)) title-text)))
          (raw-date (car (plist-get info :date)))
          (date (and (eq (org-element-type raw-date) 'timestamp)
                     (format-time-string "%-d %B %Y" (org-timestamp-to-time raw-date)))))
     (concat
-     "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" (+blog--head kind)
+     "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" (+blog--head kind section)
      (format "<title>%s</title>\n" (xml-escape-string (replace-regexp-in-string "&[a-z]+;" "'" tab)))
      "</head>\n<body>\n"
-     (or (+blog--nav info kind) "")
+     (or (+blog--nav info kind section) "")
      (format "<main>\n<article%s>\n<h1>%s</h1>\n" (if (eq kind 'blog-home) " class=\"home\"" "") title)
      contents
      (or (org-html-footnote-section info) "")
      "</article>\n</main>\n<footer class=\"site\">\n"
-     (if (and (eq kind 'post) (not unlisted)) (or (+blog--older-newer file info) "") "")
-     (or (+blog--back-line info kind) "")
+     (if (and (eq kind 'post) (not unlisted)) (or (+blog--older-newer section file info) "") "")
+     (or (+blog--back-line info kind section) "")
      (if date (format "<p class=\"date\">%s</p>\n" date) "")
      "</footer>\n</body>\n</html>\n")))
 
-;;; The blog's post list
+;;; Blog post lists
 
 (defun +blog--unlisted-p (file)
   "Non-nil if FILE has `#+unlisted: t'."
@@ -243,30 +265,22 @@ figure numbers."
     (let ((case-fold-search t))
       (re-search-forward "^#\\+unlisted:[ \t]*\\(t\\|yes\\)[ \t]*$" nil t))))
 
-(defun +blog--drop-home (list)
-  "LIST (an Org list as Lisp) without the blog's home page or unlisted posts."
+(defun +blog--drop-home (section list)
+  "LIST (an Org list as Lisp) without SECTION's home page or unlisted posts."
   (cons (car list)
         (delq nil (mapcar (lambda (item)
                             (unless (and (stringp (car item))
                                          (string-match "\\[\\[file:\\([^]]+\\.org\\)\\]" (car item))
                                          (let ((f (match-string 1 (car item))))
                                            (or (equal f "index.org")
-                                               (+blog--unlisted-p (+blog--posts f)))))
+                                               (+blog--unlisted-p (+blog--section-dir section f)))))
                               (mapcar (lambda (x) (if (and (consp x) (memq (car x) '(unordered ordered)))
-                                                      (+blog--drop-home x) x))
+                                                      (+blog--drop-home section x) x))
                                       item)))
                           (cdr list)))))
 
-(defun +blog--ensure-list (_project)
-  (let ((file (+blog--posts "posts-list.org")))
-    (unless (file-exists-p file) (with-temp-file file))))
-
-(defun +blog--sitemap (_title list)
-  "The post list alone; posts/index.org includes it under your own writing."
-  (org-list-to-org (+blog--drop-home list)))
-
 (defun +blog--sitemap-entry (entry style project)
-  "Home page line: date and linked title; folders show as section names."
+  "List line: date and linked title; folders show as section names."
   (if (and (eq style 'tree) (directory-name-p entry))
       (capitalize (replace-regexp-in-string "-" " " (file-name-nondirectory (directory-file-name entry))))
     (format "~%s~ [[file:%s][%s]]"                ; the date shows as <code>, styled in site.css
@@ -276,44 +290,51 @@ figure numbers."
 
 ;;; Projects
 
-(setq org-publish-project-alist
-      `(("site-pages"                   ; every Org page outside the blog
-         :base-directory ,(+blog--site)
-         :base-extension "org"
-         :recursive t
-         :exclude "\\`posts/"
-         :publishing-directory ,(+blog--path "docs")
-         :publishing-function +blog--publish-to-html
-         :with-author nil :with-creator nil :with-toc nil :section-numbers nil
-         :time-stamp-file nil :html-table-attributes nil
-         :with-special-strings nil          ; -- and ... stay as typed
-         :html-doctype "html5" :html-html5-fancy t)
-        ("blog-posts"
-         :base-directory ,(+blog--posts)
-         :base-extension "org"
-         :recursive t
-         :publishing-directory ,(+blog--path "docs" "posts")
-         :publishing-function +blog--publish-to-html
-         :with-author nil :with-creator nil :with-toc nil :section-numbers nil
-         :time-stamp-file nil :html-table-attributes nil
-         :with-special-strings nil          ; -- and ... stay as typed
-         :html-doctype "html5" :html-html5-fancy t
-         :exclude "posts-list\\.org"         ; pulled into index.org, not a page of its own
-         :preparation-function +blog--ensure-list   ; index.org's #+INCLUDE needs it to exist
-         :auto-sitemap t
-         :sitemap-filename "posts-list.org"
-         :sitemap-function +blog--sitemap
-         :sitemap-style tree
-         :sitemap-sort-files anti-chronologically
-         :sitemap-format-entry +blog--sitemap-entry)
-        ("site-files"                   ; everything that isn't Org, copied as it is
-         :base-directory ,(+blog--site)
-         :base-extension any
-         :recursive t
-         :exclude "\\.org\\'\\|\\.DS_Store\\'\\|~\\'\\|\\`#\\|/#"
-         :publishing-directory ,(+blog--path "docs")
-         :publishing-function org-publish-attachment)
-        ("site" :components ("site-pages" "blog-posts" "site-files"))))
+(defun +blog--projects ()
+  (let ((common '(:with-author nil :with-creator nil :with-toc nil :section-numbers nil
+                  :time-stamp-file nil :html-table-attributes nil
+                  :with-special-strings nil          ; -- and ... stay as typed
+                  :html-doctype "html5" :html-html5-fancy t))
+        (sections (mapcar #'car +blog-sections)))
+    `(("site-pages"                     ; every Org page outside the blog sections
+       :base-directory ,(+blog--site)
+       :base-extension "org"
+       :recursive t
+       :exclude ,(concat "\\`\\(" (mapconcat #'regexp-quote sections "\\|") "\\)/")
+       :publishing-directory ,(+blog--path "docs")
+       :publishing-function +blog--publish-to-html
+       ,@common)
+      ,@(mapcar
+         (lambda (section)
+           `(,(concat "blog-" section)
+             :base-directory ,(+blog--section-dir section)
+             :base-extension "org"
+             :recursive t
+             :publishing-directory ,(+blog--path "docs" section)
+             :publishing-function +blog--publish-to-html
+             ,@common
+             :exclude "posts-list\\.org"         ; pulled into index.org, not a page of its own
+             :preparation-function                ; index.org's #+INCLUDE needs it to exist
+             ,(lambda (_project)
+                (let ((file (+blog--section-dir section "posts-list.org")))
+                  (unless (file-exists-p file) (with-temp-file file))))
+             :auto-sitemap t
+             :sitemap-filename "posts-list.org"
+             :sitemap-function ,(lambda (_title list) (org-list-to-org (+blog--drop-home section list)))
+             :sitemap-style tree
+             :sitemap-sort-files anti-chronologically
+             :sitemap-format-entry +blog--sitemap-entry))
+         sections)
+      ("site-files"                     ; everything that isn't Org, copied as it is
+       :base-directory ,(+blog--site)
+       :base-extension any
+       :recursive t
+       :exclude "\\.org\\'\\|\\.DS_Store\\'\\|~\\'\\|\\`#\\|/#"
+       :publishing-directory ,(+blog--path "docs")
+       :publishing-function org-publish-attachment)
+      ("site" :components ("site-pages" ,@(mapcar (lambda (s) (concat "blog-" s)) sections) "site-files")))))
+
+(setq org-publish-project-alist (+blog--projects))
 
 ;;; Building
 
@@ -322,7 +343,7 @@ figure numbers."
 
 (defun +blog--header (title &optional post)
   (concat (format "#+title: %s\n" title)
-          (if post (format "#+date: %s\n" (format-time-string "<%Y-%m-%d %a>")) "")
+          (if post (format "#+date: %s\n" (format-time-string "<%Y-%m-%d %a %H:%M>")) "")
           "# Optional (remove the leading \"# \" to use; see blog.el for all of them):\n"
           "# #+back: Thanks for reading! Tap here to go [[/][back home]].\n"
           (if post "# #+older: none\n# #+unlisted: t\n" "# #+nav: show\n# #+tab: Text for the browser tab\n")
@@ -349,26 +370,22 @@ address that sends visitors to the page that replaced it."
 
 (defun +blog--build ()
   "Rebuild the whole site into docs/."
+  (setq org-publish-project-alist (+blog--projects))
   (+blog--build-photos)
   (let ((+blog--building t))
     (save-some-buffers t (lambda () (and buffer-file-name (file-in-directory-p buffer-file-name +blog-dir))))
     (let ((org-html-htmlize-output-type 'css))   ; code blocks without the editor theme's colours
       (org-publish "site" t)))
-  ;; Org always publishes the list file as a page too; it only belongs inside index.html
-  (let ((stray (+blog--path "docs" "posts" "posts-list.html")))
-    (when (file-exists-p stray) (delete-file stray)))
-  (+blog--write-redirects)
-  (+blog--write-rss))
+  (dolist (section (mapcar #'car +blog-sections))
+    ;; Org always publishes the list file as a page too; it only belongs inside index.html
+    (let ((stray (+blog--path "docs" section "posts-list.html")))
+      (when (file-exists-p stray) (delete-file stray)))
+    (+blog--write-rss section))
+  (+blog--write-redirects))
 
-;;; Feed
+;;; Feeds
 
-(defvar +blog-rss-items 20 "Posts in the feed, newest first.")
-
-(defun +blog--post-files ()
-  "Posts for the feed and older/newer links (not the blog home, not unlisted ones)."
-  (seq-remove (lambda (f) (or (member (file-name-nondirectory f) '("index.org" "posts-list.org"))
-                              (+blog--unlisted-p f)))
-              (org-publish-get-base-files (assoc "blog-posts" org-publish-project-alist))))
+(defvar +blog-rss-items 20 "Posts in each feed, newest first.")
 
 (defun +blog--post-html-body (file)
   "FILE's content as HTML, without the page around it."
@@ -377,34 +394,37 @@ address that sends visitors to the page that replaced it."
     (let ((default-directory (file-name-directory file))
           (org-html-htmlize-output-type 'css))
       (delay-mode-hooks (org-mode))
-      (org-export-as 'blog-html nil nil t '(:with-toc nil :section-numbers nil :with-title nil
+      (org-export-as 'blog-html nil nil t '(:with-toc nil :section-numbers nil :with-title nil :with-special-strings nil
                                            :html-doctype "html5" :html-html5-fancy t :html-table-attributes nil)))))
 
 (defun +blog--xml-safe (text)
   "TEXT without control characters, which XML forbids (a stray C-q is enough)."
   (replace-regexp-in-string (rx (any (0 . 8) 11 12 (14 . 31))) "" text))
 
-(defun +blog--write-rss ()
-  "Write docs/posts/rss.xml: the newest posts, in full."
-  (let* ((project (assoc "blog-posts" org-publish-project-alist))
+(defun +blog--write-rss (section)
+  "Write docs/SECTION/rss.xml: the section's newest posts, in full."
+  (let* ((project (+blog--project section))
+         (title (+blog--section-prop section :title))
+         (url (+blog--section-url section))
          (system-time-locale "C")
          (rfc822 (lambda (time) (format-time-string "%a, %d %b %Y %H:%M:%S +0000" time t)))
-         (posts (seq-take (+blog--listed-posts) +blog-rss-items)))
-    (with-temp-file (+blog--path "docs" "posts" "rss.xml")
+         (posts (seq-take (+blog--listed-posts section) +blog-rss-items)))
+    (make-directory (+blog--path "docs" section) t)
+    (with-temp-file (+blog--path "docs" section "rss.xml")
       (insert "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
               "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n<channel>\n"
-              (format "  <title>%s</title>\n  <link>%s</link>\n" (xml-escape-string +blog-title) +blog-url)
-              (format "  <description>%s</description>\n" (xml-escape-string +blog-title))
-              (format "  <atom:link href=\"%srss.xml\" rel=\"self\" type=\"application/rss+xml\"/>\n" +blog-url)
+              (format "  <title>%s</title>\n  <link>%s</link>\n" (xml-escape-string title) url)
+              (format "  <description>%s</description>\n" (xml-escape-string title))
+              (format "  <atom:link href=\"%srss.xml\" rel=\"self\" type=\"application/rss+xml\"/>\n" url)
               "  <language>en</language>\n"
               (format "  <lastBuildDate>%s</lastBuildDate>\n" (funcall rfc822 nil)))
       (dolist (file posts)
-        (let* ((url (concat +blog-url (file-name-sans-extension (file-relative-name file (+blog--posts))) ".html"))
+        (let* ((link (concat url (file-name-sans-extension (file-relative-name file (+blog--section-dir section))) ".html"))
                (body (replace-regexp-in-string "]]>" "]]]]><![CDATA[>"
                                                (+blog--xml-safe (+blog--post-html-body file)))))
           (insert "  <item>\n"
                   (format "    <title>%s</title>\n" (xml-escape-string (+blog--xml-safe (org-publish-find-title file project))))
-                  (format "    <link>%s</link>\n    <guid isPermaLink=\"true\">%s</guid>\n" url url)
+                  (format "    <link>%s</link>\n    <guid isPermaLink=\"true\">%s</guid>\n" link link)
                   (format "    <pubDate>%s</pubDate>\n" (funcall rfc822 (org-publish-find-date file project)))
                   "    <description><![CDATA[" body "]]></description>\n"
                   "  </item>\n")))
@@ -412,10 +432,14 @@ address that sends visitors to the page that replaced it."
 
 ;;; Commands
 
-(defun +blog/new-post (title)
-  "Start a blog post (pick a folder under posts/ for a section)."
-  (interactive "sPost title: ")
-  (let* ((dir (read-directory-name "Folder: " (file-name-as-directory (+blog--posts))))
+(defun +blog--read-section ()
+  (let ((names (mapcar #'car +blog-sections)))
+    (if (cdr names) (completing-read "Blog: " names nil t nil nil (car names)) (car names))))
+
+(defun +blog/new-post (section title)
+  "Start a post in a blog SECTION (pick a sub-folder for a sub-section)."
+  (interactive (list (+blog--read-section) (read-string "Post title: ")))
+  (let* ((dir (read-directory-name "Folder: " (file-name-as-directory (+blog--section-dir section))))
          (file (expand-file-name (concat (+blog--slug title) ".org") dir)))
     (make-directory dir t)
     (find-file file)
@@ -439,12 +463,13 @@ address that sends visitors to the page that replaced it."
   (when (zerop (buffer-size)) (insert (+blog--header title t))))
 
 (defun +blog/promote ()
-  "Move this draft into the blog, adding a title and date if it has none."
+  "Move this draft into a blog, adding a title and date if it has none."
   (interactive)
   (let ((src (buffer-file-name)))
     (unless (and src (file-in-directory-p src (+blog--path "drafts")))
       (user-error "This isn't a draft in %s" (+blog--path "drafts")))
-    (let* ((dir (read-directory-name "Move into folder: " (file-name-as-directory (+blog--posts))))
+    (let* ((section (+blog--read-section))
+           (dir (read-directory-name "Move into folder: " (file-name-as-directory (+blog--section-dir section))))
            (dest (expand-file-name (file-name-nondirectory src) dir)))
       (when (file-exists-p dest) (user-error "%s already exists" dest))
       (save-excursion
@@ -454,7 +479,7 @@ address that sends visitors to the page that replaced it."
             (setq head (format "#+title: %s\n"
                                (capitalize (replace-regexp-in-string "-" " " (file-name-base src))))))
           (unless (save-excursion (re-search-forward "^#\\+date:" nil t))
-            (setq head (concat head (format "#+date: %s\n" (format-time-string "<%Y-%m-%d %a>")))))
+            (setq head (concat head (format "#+date: %s\n" (format-time-string "<%Y-%m-%d %a %H:%M>")))))
           (unless (string-empty-p head) (insert head "\n"))))
       (save-buffer)
       (make-directory dir t)
@@ -540,7 +565,7 @@ address that sends visitors to the page that replaced it."
        :desc "New blog post"       "n" #'+blog/new-post
        :desc "New page"            "N" #'+blog/new-page
        :desc "New draft"           "d" #'+blog/new-draft
-       :desc "Move draft to posts" "m" #'+blog/promote
+       :desc "Move draft to a blog" "m" #'+blog/promote
        :desc "Preview locally"     "v" #'+blog/preview
        :desc "Publish"             "p" #'+blog/publish
        :desc "Open live site"      "o" #'+blog/open-site
@@ -681,9 +706,9 @@ Return parsed JSON, or (BYTES . CONTENT-TYPE) when BINARY."
         (page (+blog--path "docs" "posts" "photos.html")))
     (unless (file-exists-p page) (write-region "" nil page))   ; so its own header shows the tab
     (with-temp-file page
-      (insert "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" (+blog--head 'post)
-              (format "<title>Photos · %s</title>\n" (xml-escape-string +blog-title))
-              "</head>\n<body>\n" (+blog--nav nil 'post)
+      (insert "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" (+blog--head 'post "posts")
+              (format "<title>Photos · %s</title>\n" (xml-escape-string (+blog--section-prop "posts" :title)))
+              "</head>\n<body>\n" (+blog--nav nil 'post "posts")
               "<main>\n<article>\n<h1>Photos</h1>\n")
       (let ((about (alist-get 'description album)))
         (when (and about (not (string-empty-p about)))

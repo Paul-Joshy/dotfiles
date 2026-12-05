@@ -81,7 +81,7 @@ Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (
 | `dd` / `o` | Mark for deletion / new file (end with `/` for a directory) |
 | `:w` / `C-c C-k` / `q` | Apply renames, moves and deletions / discard / close |
 
-The whole website (https://accapaula.neocities.org) lives in `~/blog/site/` as Org: `page.org` becomes `/page.html`, `folder/index.org` becomes `/folder/`, at any depth. Anything that isn't Org (images, CSS, hand-written HTML pages with scripts) is published as it is. `site/posts/` is the blog, with dated posts, a generated list and an RSS feed. `drafts/` is never pushed. Saving any page publishes; the upload (`neocities-sync.rb --root`) refuses to delete more than 10 files at once.
+The whole website (https://accapaula.neocities.org) lives in `~/blog/site/` as Org: `page.org` becomes `/page.html`, `folder/index.org` becomes `/folder/`, at any depth. Anything that isn't Org (images, CSS, hand-written HTML pages with scripts) is published as it is. Blog sections (`site/posts/` for Paul, `site/claudes-corner/` for Claude) each get dated posts, a generated list and their own RSS feed; add more in `+blog-sections`. `drafts/` is never pushed. Saving any page publishes; the upload (`neocities-sync.rb --root`) refuses to delete more than 10 files at once.
 
 Every post gets a standard footer automatically (older and newer posts, a closing line, the date). Change any part from the post itself with a keyword line; leave it out to keep the default:
 
