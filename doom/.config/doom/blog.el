@@ -1,4 +1,4 @@
-;;; blog.el --- ~/blog: write Org, publish to accapaula.neocities.org/blog/ -*- lexical-binding: t; -*-
+;;; blog.el --- ~/blog: write Org, publish to accapaula.neocities.org/posts/ -*- lexical-binding: t; -*-
 ;;
 ;;   ~/blog/posts/   published; folders become sections of the site
 ;;   ~/blog/posts/index.org  your home page; keep its #+INCLUDE line, which
@@ -13,18 +13,18 @@
 ;;          v preview locally · p publish (build, commit, push)
 ;;          o open the live site · f find a blog file · w open the blog folder
 ;; Publishing also writes docs/rss.xml (the newest posts, in full), uploads
-;; docs/ to the blog/ folder of the Neocities site (neocities-sync.rb; the rest
+;; docs/ to the posts/ folder of the Neocities site (neocities-sync.rb; the rest
 ;; of the site is never touched), and backs the repo up to a private GitHub repo.
 
 (require 'ox-publish)
 (require 'xml)   ; xml-escape-string, for the feed and the Photos page
 
 (defvar +blog-dir (expand-file-name "~/blog/"))
-(defvar +blog-url "https://accapaula.neocities.org/blog/")
-(defvar +blog-root "/blog/" "Where the blog lives on the site; absolute links start with it.")
-(defvar +blog-neocities-dir "blog" "The folder on the Neocities site that publishing mirrors docs/ into.")
+(defvar +blog-url "https://accapaula.neocities.org/posts/")
+(defvar +blog-root "/posts/" "Where the blog lives on the site; absolute links start with it.")
+(defvar +blog-neocities-dir "posts" "The folder on the Neocities site that publishing mirrors docs/ into.")
 (defvar +blog-sync-script (expand-file-name "neocities-sync.rb" (file-name-directory (or load-file-name buffer-file-name))))
-(defvar +blog-title "Paul Joshy")
+(defvar +blog-title "Paul's personal blog")
 
 (defun +blog--path (&rest parts) (apply #'file-name-concat +blog-dir parts))
 
@@ -33,30 +33,40 @@
 
 (defconst +blog--html-head
   "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
-<link rel=\"stylesheet\" href=\"/blog/style.css\">
-<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul Joshy\" href=\"/blog/rss.xml\">")
+<link rel=\"stylesheet\" href=\"/style.css\">
+<link rel=\"stylesheet\" href=\"/posts/blog.css\">
+<link rel=\"stylesheet\" href=\"/posts/season.css\">
+<link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul's personal blog\" href=\"/posts/rss.xml\">")
 
 (defun +blog--preamble (_info)
-  (format "<header class=\"site\"><a href=\"/blog/\">%s</a><nav><span>❄ merry &amp; bright</span>%s<a href=\"/blog/rss.xml\">rss</a></nav></header>
-<div class=\"lights\"></div>"
-          +blog-title
+  (format "<nav class=\"crumbs\"><a href=\"/\">home</a> · <a href=\"/posts/\">posts</a>%s · <a href=\"/posts/rss.xml\">rss</a></nav>"
           (if (and (+blog--photos-enabled-p) (file-exists-p (+blog--path "docs" "photos.html")))
-              "<a href=\"/blog/photos.html\">photos</a>" "")))
+              " · <a href=\"/posts/photos.html\">photos</a>" "")))
 
 (defun +blog--postamble (info)
   (let* ((raw (car (plist-get info :date)))
          (date (if (eq (org-element-type raw) 'timestamp)
                    (format-time-string "%-d %B %Y" (org-timestamp-to-time raw))
                  (org-export-data (plist-get info :date) info))))
-    (format "<footer class=\"site\">%s❄ written in Org, published from Emacs ☃</footer>"
+    (format "<footer class=\"site\">%s<a href=\"/\">take me home</a></footer>"
             (if (string-empty-p date) "" (concat date " · ")))))
 
+(defun +blog--unlisted-p (file)
+  "Non-nil if FILE has `#+unlisted: t': published, but left out of the list and the feed."
+  (with-temp-buffer
+    (insert-file-contents file nil 0 4000)
+    (let ((case-fold-search t))
+      (re-search-forward "^#\\+unlisted:[ \t]*\\(t\\|yes\\)[ \t]*$" nil t))))
+
 (defun +blog--drop-home (list)
-  "LIST (an Org list as Lisp) without the line for the home page itself."
+  "LIST (an Org list as Lisp) without the home page itself or unlisted posts."
   (cons (car list)
         (delq nil (mapcar (lambda (item)
                             (unless (and (stringp (car item))
-                                         (string-match-p "\\[\\[file:index\\.org\\]" (car item)))
+                                         (string-match "\\[\\[file:\\([^]]+\\.org\\)\\]" (car item))
+                                         (let ((f (match-string 1 (car item))))
+                                           (or (equal f "index.org")
+                                               (+blog--unlisted-p (+blog--path "posts" f)))))
                               (mapcar (lambda (x) (if (and (consp x) (memq (car x) '(unordered ordered)))
                                                       (+blog--drop-home x) x))
                                       item)))
@@ -139,8 +149,9 @@
 (defvar +blog-rss-items 20 "Posts in the feed, newest first.")
 
 (defun +blog--post-files ()
-  "Published posts (not the home page)."
-  (seq-remove (lambda (f) (member (file-name-nondirectory f) '("index.org" "posts-list.org")))
+  "Posts for the feed (not the home page, not unlisted ones)."
+  (seq-remove (lambda (f) (or (member (file-name-nondirectory f) '("index.org" "posts-list.org"))
+                              (+blog--unlisted-p f)))
               (org-publish-get-base-files (assoc "blog-posts" org-publish-project-alist))))
 
 (defun +blog--post-html-body (file)
@@ -251,6 +262,10 @@
            (link (expand-file-name (string-trim +blog-root "/" "/") root)))
       (make-directory root t)
       (unless (file-symlink-p link) (make-symbolic-link (+blog--path "docs") link t))
+      ;; the blog borrows the scrapbook's /style.css; keep a copy for previews
+      (let ((css (expand-file-name "style.css" root)))
+        (unless (file-exists-p css)
+          (ignore-errors (url-copy-file "https://accapaula.neocities.org/style.css" css t))))
       (setq +blog--server
             (start-process "blog-preview" nil "python3" "-m" "http.server" "8711"
                            "--bind" "127.0.0.1" "--directory" root)))
