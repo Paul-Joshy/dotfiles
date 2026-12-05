@@ -1318,6 +1318,36 @@ put the photos and their page into docs/."
 (provide 'blog)
 ;;; blog.el ends here
 
+;;; Following links in site pages: open the page's Org source, not the built address
+(defun +blog--link-target (path)
+  "What a site link PATH should open in Emacs: a local file, or the live page's URL."
+  (let* ((site (file-name-as-directory (+blog--site)))
+         (file (if (string-prefix-p "/" path)
+                   (expand-file-name (substring path 1) site)
+                 (expand-file-name path)))
+         (rel (file-relative-name file site)))
+    (cond
+     ((string-prefix-p ".." rel) file)                      ; outside the site: as it is
+     ((equal (file-name-nondirectory file) "showerthoughts.html") +blog-thoughts-file)
+     ((or (string-suffix-p "/" path) (file-directory-p file))
+      (let ((index (expand-file-name "index.org" file)))
+        (if (file-exists-p index) index (concat +blog-site-url (file-name-as-directory rel)))))
+     ((string-suffix-p ".html" file)
+      (let ((org (concat (file-name-sans-extension file) ".org")))
+        (cond ((file-exists-p org) org)
+              ((file-exists-p file) file)                   ; a hand-written HTML page
+              (t (concat +blog-site-url rel)))))
+     ((file-exists-p file) file)
+     (t (concat +blog-site-url rel)))))
+
+(defun +blog--open-site-link-a (fn path &rest args)
+  "In a site page, open links as their Org source (or the live page)."
+  (if (and buffer-file-name (file-in-directory-p buffer-file-name (+blog--site)))
+      (let ((target (+blog--link-target path)))
+        (if (string-prefix-p "http" target) (browse-url target) (apply fn target args)))
+    (apply fn path args)))
+(advice-add 'org-link-open-as-file :around #'+blog--open-site-link-a)
+
 ;;; Never run code blocks while building the site: pages show commands, they don't run them.
 (defun +blog--without-babel (fn &rest args)
   (let ((org-export-use-babel nil) (org-confirm-babel-evaluate t)) (apply fn args)))

@@ -2411,6 +2411,52 @@ image, =SPC s= set your status, =SPC t= post a thought, and =SPC m …= for the 
 ;;; blog.el ends here
 #+end_src
 
+** Links between pages work in Emacs too
+Links in site pages are written the way the website needs them: =./posts/index.html=,
+=./claudes-corner/=, =/= for the home page. Those addresses only exist on the built site,
+so in Emacs they opened nothing. In a site page, following a link (=RET= or =C-c C-o=) now
+opens what you'd want to edit:
+
+- =page.html= opens =page.org= next to it; a folder (=tools/=) opens its =index.org=;
+  =/...= counts from the top of the site.
+- =showerthoughts.html= opens =~/blog/thoughts.org=, where thoughts are written.
+- Pages that are made by the build, with nothing to edit (camera reel, voice
+  recordings), open on the live site in the browser.
+
+Nothing changes on the website: the links are published exactly as written.
+
+#+begin_src emacs-lisp :tangle blog.el
+;;; Following links in site pages: open the page's Org source, not the built address
+(defun +blog--link-target (path)
+  "What a site link PATH should open in Emacs: a local file, or the live page's URL."
+  (let* ((site (file-name-as-directory (+blog--site)))
+         (file (if (string-prefix-p "/" path)
+                   (expand-file-name (substring path 1) site)
+                 (expand-file-name path)))
+         (rel (file-relative-name file site)))
+    (cond
+     ((string-prefix-p ".." rel) file)                      ; outside the site: as it is
+     ((equal (file-name-nondirectory file) "showerthoughts.html") +blog-thoughts-file)
+     ((or (string-suffix-p "/" path) (file-directory-p file))
+      (let ((index (expand-file-name "index.org" file)))
+        (if (file-exists-p index) index (concat +blog-site-url (file-name-as-directory rel)))))
+     ((string-suffix-p ".html" file)
+      (let ((org (concat (file-name-sans-extension file) ".org")))
+        (cond ((file-exists-p org) org)
+              ((file-exists-p file) file)                   ; a hand-written HTML page
+              (t (concat +blog-site-url rel)))))
+     ((file-exists-p file) file)
+     (t (concat +blog-site-url rel)))))
+
+(defun +blog--open-site-link-a (fn path &rest args)
+  "In a site page, open links as their Org source (or the live page)."
+  (if (and buffer-file-name (file-in-directory-p buffer-file-name (+blog--site)))
+      (let ((target (+blog--link-target path)))
+        (if (string-prefix-p "http" target) (browse-url target) (apply fn target args)))
+    (apply fn path args)))
+(advice-add 'org-link-open-as-file :around #'+blog--open-site-link-a)
+#+end_src
+
 ** Never run code while building
 Pages show shell commands in code blocks. Building them must never run those commands
 (or stop to ask whether to), so code evaluation is switched off whenever the site is built.
