@@ -1,6 +1,8 @@
 ;;; blog.el --- ~/blog: write Org, publish to paul-joshy.github.io -*- lexical-binding: t; -*-
 ;;
 ;;   ~/blog/posts/   published; folders become sections of the site
+;;   ~/blog/posts/index.org  your home page; keep its #+INCLUDE line, which
+;;                   pulls in posts-list.org (the generated list of posts)
 ;;   ~/blog/drafts/  private: never pushed or published
 ;;   ~/blog/static/  style.css and any shared images
 ;;   ~/blog/docs/    the built site that GitHub Pages serves (generated)
@@ -32,6 +34,25 @@
     (format "<footer class=\"site\">%s❄ written in Org, published from Emacs ☃</footer>"
             (if (string-empty-p date) "" (concat date " · ")))))
 
+(defun +blog--drop-home (list)
+  "LIST (an Org list as Lisp) without the line for the home page itself."
+  (cons (car list)
+        (delq nil (mapcar (lambda (item)
+                            (unless (and (stringp (car item))
+                                         (string-match-p "\\[\\[file:index\\.org\\]" (car item)))
+                              (mapcar (lambda (x) (if (and (consp x) (memq (car x) '(unordered ordered)))
+                                                      (+blog--drop-home x) x))
+                                      item)))
+                          (cdr list)))))
+
+(defun +blog--ensure-list (_project)
+  (let ((file (+blog--path "posts" "posts-list.org")))
+    (unless (file-exists-p file) (with-temp-file file))))
+
+(defun +blog--sitemap (_title list)
+  "The post list alone; index.org includes it under your own writing."
+  (org-list-to-org (+blog--drop-home list)))
+
 (defun +blog--sitemap-entry (entry style project)
   "Home page line: date and linked title; folders show as section names."
   (if (and (eq style 'tree) (directory-name-p entry))
@@ -57,9 +78,11 @@
 <link rel=\"alternate\" type=\"application/rss+xml\" title=\"Paul Joshy\" href=\"/rss.xml\">"
          :html-preamble +blog--preamble
          :html-postamble +blog--postamble
+         :exclude "posts-list\\.org"         ; pulled into index.org, not a page of its own
+         :preparation-function +blog--ensure-list   ; index.org's #+INCLUDE needs it to exist
          :auto-sitemap t
-         :sitemap-filename "index.org"
-         :sitemap-title "Posts"
+         :sitemap-filename "posts-list.org"
+         :sitemap-function +blog--sitemap
          :sitemap-style tree
          :sitemap-sort-files anti-chronologically
          :sitemap-format-entry +blog--sitemap-entry)
@@ -91,14 +114,17 @@
     (save-some-buffers t (lambda () (and buffer-file-name (file-in-directory-p buffer-file-name +blog-dir))))
     (let ((org-html-htmlize-output-type 'css))   ; code blocks without the editor theme's colours
       (org-publish "blog" t)))
+  ;; Org always publishes the list file as a page too; it only belongs inside index.html
+  (let ((stray (+blog--path "docs" "posts-list.html")))
+    (when (file-exists-p stray) (delete-file stray)))
   (+blog--write-rss)
   (with-temp-file (+blog--path "docs" ".nojekyll")))  ; serve files as they are
 
 (defvar +blog-rss-items 20 "Posts in the feed, newest first.")
 
 (defun +blog--post-files ()
-  "Published posts (not the generated home page)."
-  (seq-remove (lambda (f) (equal (file-name-nondirectory f) "index.org"))
+  "Published posts (not the home page)."
+  (seq-remove (lambda (f) (member (file-name-nondirectory f) '("index.org" "posts-list.org")))
               (org-publish-get-base-files (assoc "blog-posts" org-publish-project-alist))))
 
 (defun +blog--post-html-body (file)
@@ -236,12 +262,12 @@ updates about a minute later."
                      (+blog/publish)))))))
 
 (defun +blog--publish-on-save-h ()
-  "Saving a post publishes the site. Drafts and the generated home page don't."
+  "Saving a post or the home page publishes the site. Drafts don't."
   (when (and (not +blog--building)
              buffer-file-name
              (derived-mode-p 'org-mode)
              (file-in-directory-p buffer-file-name (+blog--path "posts"))
-             (not (equal (file-name-nondirectory buffer-file-name) "index.org")))
+             (not (equal (file-name-nondirectory buffer-file-name) "posts-list.org")))
     (+blog/publish)))
 
 (add-hook 'after-save-hook #'+blog--publish-on-save-h)
