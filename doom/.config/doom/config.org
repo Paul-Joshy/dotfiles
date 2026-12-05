@@ -263,7 +263,6 @@ Packages Doom doesn't include, fetched straight from where they're developed:
 - *claude-code* runs Claude Code inside Emacs, in a panel on the right.
 - *eat* is the terminal it runs in, and *inheritenv* passes your shell's settings (PATH and
   so on) to it.
-- *zoxide* shares the shell's =z= list of frequent folders, so =SPC z= jumps to the same places.
 
 After changing this block, run =doom sync= and restart Emacs.
 
@@ -336,8 +335,6 @@ After changing this block, run =doom sync= and restart Emacs.
   :recipe (:host github :repo "stevemolitor/claude-code.el" :branch "main"
            :files ("*.el" (:exclude "images/*"))))
 
-;; zoxide: jump to frequent directories, and teach zoxide the ones Emacs visits
-(package! zoxide :recipe (:type git :repo "https://git.sr.ht/~vonfry/zoxide.el"))
 #+end_src
 
 * config.el: your settings
@@ -511,23 +508,52 @@ Run in a frame just made by `emacsclient -c'."
   (select-frame-set-input-focus (selected-frame)))
 #+end_src
 
-** zoxide: jump to frequent folders
-Every file and folder you open is added to zoxide's list (the same one the shell's =z=
-uses). =SPC z= picks a folder from that list and opens it in the file manager.
+** fzf: find any file
+=SPC z= opens fzf in a small window at the bottom, listing every file under your home
+folder (from =fd=, so it starts showing results at once and fills in while you type).
+Type a few letters of a name or path, as in the shell's fzf, then =RET= opens the file
+and =Esc= or =C-g= closes the picker. =C-u SPC z= asks which folder to search instead.
+
+It skips what you'd never want to open: =.git=, =Library=, =node_modules=, caches and the
+Trash. Hidden files (dotfiles) are included, so your config files are findable too.
 
 #+begin_src emacs-lisp :tangle config.el
-;; ── zoxide: frequent directories, shared with the shell's `z` ───────
-;; Every file and directory opened here is added to zoxide's list.
-;; SPC z  jump to a frequent folder, opened in Dired
-(use-package! zoxide
-  :defer t
-  :init
-  (add-hook 'find-file-hook #'zoxide-add)
-  (add-hook 'dired-mode-hook #'zoxide-add)
-  (map! :leader :desc "Jump to a frequent folder (zoxide)" "z" #'zoxide-travel)
-  :config
-  (setq zoxide-travel-callback-function
-        #'dired))
+;; ── fzf: find any file under ~ (SPC z; C-u SPC z picks the folder) ─────
+(defvar +paul/fzf-command
+  (concat "fd --type f --hidden --follow --color=never"
+          " --exclude .git --exclude Library --exclude node_modules --exclude .cache"
+          " --exclude .Trash --exclude .npm --exclude .cargo --exclude .rustup"
+          " | fzf --layout=reverse --info=inline --prompt='file> '")
+  "What lists the files and lets you pick one.")
+
+(defun +paul/fzf-find-file (&optional dir)
+  "Pick a file under DIR (your home folder; with C-u, ask) with fzf, and open it."
+  (interactive (list (if current-prefix-arg (read-directory-name "Search in: ") "~/")))
+  (require 'term)
+  (let* ((dir (file-name-as-directory (expand-file-name (or dir "~/"))))
+         (default-directory dir)
+         (out (make-temp-file "fzf-pick"))
+         (buf (progn (when (get-buffer "*fzf*") (kill-buffer "*fzf*"))
+                     (make-term "fzf" "/bin/sh" nil "-c"
+                                (format "%s > %s" +paul/fzf-command (shell-quote-argument out))))))
+    (pop-to-buffer buf)
+    (with-current-buffer buf
+      (term-char-mode)
+      (when (bound-and-true-p evil-local-mode) (evil-emacs-state))   ; keys go to fzf, not Vim
+      (setq-local mode-line-format nil)
+      (set-process-sentinel
+       (get-buffer-process buf)
+       (lambda (proc _event)
+         (unless (process-live-p proc)
+           (let ((picked (with-temp-buffer (insert-file-contents out) (string-trim (buffer-string)))))
+             (delete-file out)
+             (when-let ((win (get-buffer-window (process-buffer proc)))) (delete-window win))
+             (kill-buffer (process-buffer proc))
+             (unless (string-empty-p picked)
+               (find-file (expand-file-name picked dir))))))))))
+
+(set-popup-rule! "^\\*fzf\\*" :side 'bottom :size 0.4 :select t :quit nil :ttl 0)
+(map! :leader :desc "Find a file (fzf)" "z" #'+paul/fzf-find-file)
 #+end_src
 
 ** The website
@@ -816,7 +842,7 @@ change what's shown (it doesn't change the keys themselves).
     ("SPC x" . "🙈 unpublish")      ("SPC i" . "🖼  insert image")
     ("SPC s" . "💬 set status")     ("SPC t" . "🚿 post a thought")
     ("-" . "📂 this folder")        ("SPC ." . "🗄  file manager")
-    ("SPC z" . "🧭 jump to folder") ("SPC o c" . "🤖 Claude")
+    ("SPC z" . "🔎 find a file") ("SPC o c" . "🤖 Claude")
     ("SPC C r" . "📤 send to Claude") ("SPC o j" . "🏠 this page"))
   "Keys shown on the startpage, in pairs per row.")
 

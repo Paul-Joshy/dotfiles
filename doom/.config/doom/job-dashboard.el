@@ -202,7 +202,7 @@ doubled quotes and newlines."
     ("SPC x" . "🙈 unpublish")      ("SPC i" . "🖼  insert image")
     ("SPC s" . "💬 set status")     ("SPC t" . "🚿 post a thought")
     ("-" . "📂 this folder")        ("SPC ." . "🗄  file manager")
-    ("SPC z" . "🧭 jump to folder") ("SPC o c" . "🤖 Claude")
+    ("SPC z" . "🔎 find a file") ("SPC o c" . "🤖 Claude")
     ("SPC C r" . "📤 send to Claude") ("SPC o j" . "🏠 this page"))
   "Keys shown on the startpage, in pairs per row.")
 

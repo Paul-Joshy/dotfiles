@@ -65,6 +65,3 @@
 (package! claude-code
   :recipe (:host github :repo "stevemolitor/claude-code.el" :branch "main"
            :files ("*.el" (:exclude "images/*"))))
-
-;; zoxide: jump to frequent directories, and teach zoxide the ones Emacs visits
-(package! zoxide :recipe (:type git :repo "https://git.sr.ht/~vonfry/zoxide.el"))
