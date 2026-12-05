@@ -574,21 +574,22 @@ address that sends visitors to the page that replaced it."
        :desc "Find site file"      "f" #'+blog/find-file
        :desc "Open site folder"    "w" #'+blog/open-folder))
 
-;;; Immich corner: a photo page fed by an Immich album, stored on Neocities
+;;; Camera reel: a photo page fed by an Immich album, stored on Neocities
 ;;
 ;; Publishing refreshes a local copy of the album (Immich's own web-size
 ;; copies, which carry no location or camera data) in `+blog-photos-cache',
-;; copies it into docs/immich-corner/photos/, and writes the page from it. If
+;; copies it into docs/camera-reel/photos/, and writes the page from it. If
 ;; Immich isn't running, the last copy is used, so the page never empties.
-;; Photos stay out of git (docs/immich-corner/photos/ is in .gitignore).
+;; Photos stay out of git (docs/camera-reel/photos/ is in .gitignore).
 ;; Taking a photo out of the album removes it from the site on the next publish.
 ;;
 ;; The Immich address and API key come from imtui's config at build time and
 ;; are never written anywhere.
 
-(defvar +blog-photos-album nil "Name of the Immich album shown in the Immich corner, or nil for none.")
-(defvar +blog-photos-dir "immich-corner" "Where the Immich corner lives on the site.")
-(defvar +blog-photos-title "Immich corner")
+(defvar +blog-photos-album nil "Name of the Immich album shown in the camera reel, or nil for none.")
+(defvar +blog-photos-dir "camera-reel" "Where the camera reel lives on the site.")
+(defvar +blog-photos-old-dirs '("immich-corner") "Earlier addresses of the camera reel; they redirect to it.")
+(defvar +blog-photos-title "Camera reel")
 (defvar +blog-photos-cache (expand-file-name "~/.cache/blog-photos/") "Local copy of the album.")
 (defvar +blog-immich-config (expand-file-name "~/.config/imtui/config.toml"))
 (defvar +blog-site-budget (* 1000 1000 1000) "Neocities' storage on the free plan, in bytes.")
@@ -696,7 +697,7 @@ Return parsed JSON, or (BYTES . CONTENT-TYPE) when BINARY."
     (length photos)))
 
 (defun +blog--build-photos ()
-  "Refresh the Immich corner: update the local copy if Immich is running, then
+  "Refresh the camera reel: update the local copy if Immich is running, then
 put the photos and their page into docs/."
   (when (+blog--photos-enabled-p)
     (let ((note (condition-case err
@@ -715,8 +716,15 @@ put the photos and their page into docs/."
           (dolist (f (directory-files out t "\\.\\(jpg\\|webp\\)\\'"))
             (unless (file-exists-p (expand-file-name (file-name-nondirectory f) +blog-photos-cache))
               (delete-file f)))
-          (+blog--write-photos-page meta)))
-      (message "Immich corner: %s" note))))
+          (+blog--write-photos-page meta)
+          ;; the reel's earlier addresses send visitors here
+          (dolist (old +blog-photos-old-dirs)
+            (let ((stub (+blog--path "docs" old "index.html")) (target (concat "/" +blog-photos-dir "/")))
+              (make-directory (file-name-directory stub) t)
+              (with-temp-file stub
+                (insert (format "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Moved</title>\n<link rel=\"canonical\" href=\"%s\">\n<meta http-equiv=\"refresh\" content=\"0; url=%s\">\n</head>\n<body>\n<p>This page moved to <a href=\"%s\">%s</a>.</p>\n</body>\n</html>\n"
+                                target target target target)))))))
+      (message "Camera reel: %s" note))))
 
 (defun +blog--write-photos-page (meta)
   (let ((page (+blog--path "docs" +blog-photos-dir "index.html"))
@@ -727,7 +735,8 @@ put the photos and their page into docs/."
               "</head>\n<body>\n<main>\n<article>\n"
               (format "<h1>%s</h1>\n" (xml-escape-string +blog-photos-title))
               (if (and about (not (string-empty-p about))) (format "<p>%s</p>\n" (xml-escape-string about)) "")
-              "<div class=\"photos\">\n")
+              "<div class=\"photos reel\">\n")
+      (let ((frame 0))
       (dolist (p (alist-get 'photos meta))
         (let* ((id (alist-get 'id p))
                (thumb (+blog--photo-file id "thumbnail"))
@@ -736,10 +745,11 @@ put the photos and their page into docs/."
                (date (let ((d (alist-get 'date p)))
                        (if (string-empty-p d) "" (format-time-string "%-d %b %Y" (date-to-time d))))))
           (when (and thumb preview)
-            (insert (format "<figure><a href=\"photos/%s\"><img src=\"photos/%s\" loading=\"lazy\" alt=\"%s\"></a><figcaption>%s</figcaption></figure>\n"
+            (setq frame (1+ frame))
+            (insert (format "<figure><a href=\"photos/%s\"><img src=\"photos/%s\" loading=\"lazy\" alt=\"%s\"></a><figcaption><span class=\"frame\">%02d</span>%s</figcaption></figure>\n"
                             (file-name-nondirectory preview) (file-name-nondirectory thumb)
-                            (xml-escape-string caption)
-                            (xml-escape-string (if (string-empty-p caption) date caption)))))))
+                            (xml-escape-string caption) frame
+                            (xml-escape-string (if (string-empty-p caption) date caption))))))))
       (insert "</div>\n</article>\n</main>\n"
               "<footer class=\"site\">\n<p class=\"back\"><a href=\"/\">← home</a></p>\n</footer>\n"
               "</body>\n</html>\n"))))

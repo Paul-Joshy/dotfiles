@@ -148,6 +148,6 @@ Run in a frame just made by `emacsclient -c'."
 
 ;; ── Blog: ~/blog, published to paul-joshy.github.io (SPC n w) ───────
 (load! "blog")
-;; Immich corner (/immich-corner/): the photos in the Immich album "blog",
+;; Camera reel (/camera-reel/): the photos in the Immich album "blog",
 ;; stored on Neocities. Set to nil to switch it off.
 (setq +blog-photos-album "blog")
