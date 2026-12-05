@@ -9,14 +9,16 @@
 ;;                   get dated posts, a generated list, their own RSS feed and
 ;;                   older/newer links. Their index.org is the section's home
 ;;                   page (keep its #+INCLUDE line, which adds the list)
-;;   ~/blog/drafts/  private: never pushed or published
+;;   ~/blog/drafts/  private: never pushed or published. Pressing p there moves
+;;                   the draft into posts/ and publishes it in one go.
 ;;   ~/blog/docs/    the built site, uploaded to Neocities (generated)
 ;;
 ;; Saving any Org file in site/ publishes: build, commit, upload what changed
 ;; to Neocities (neocities-sync.rb), back the repo up to a private GitHub repo.
 ;;
-;; SPC n w  n new blog post · N new page · d new draft · m move this draft into a blog
-;;          v preview locally · p publish · o open the live site
+;; SPC n new draft · SPC p publish (in a draft: it goes out as a post, dated now;
+;; then the page opens on Neocities) · SPC x unpublish (back to drafts) · SPC i image
+;; SPC m  s status · N new page · v preview locally · o open the live site
 ;;          f find a site file · w open the site folder
 ;;
 ;; Every page has a default frame; change any part from the page itself:
@@ -32,6 +34,7 @@
 ;;   #+redirect_from: /old.html   old addresses that should land here
 ;;   blog posts only:
 ;;   #+date: <2026-12-05 Sat>     (add a time, <2026-12-05 Sat 18:00>, to order same-day posts)
+;;   #+author: Paul               (who wrote it; defaults to the section's :author)
 ;;   #+older: … / #+newer: …      your own older/newer link, or "none"
 ;;   #+unlisted: t       published, but not in the post list or the feed
 ;;
@@ -39,14 +42,17 @@
 
 (require 'ox-publish)
 (require 'xml)   ; xml-escape-string
+(require 'parse-time)   ; parse-iso8601-time-string, for posts made from the phone
 
 (defvar +blog-dir (expand-file-name "~/blog/"))
 (defvar +blog-site-url "https://accapaula.neocities.org/")
 (defvar +blog-sync-script (expand-file-name "neocities-sync.rb" (file-name-directory (or load-file-name buffer-file-name))))
 
 (defvar +blog-sections
-  '(("posts" :title "Paul's personal blog" :nav "posts")
-    ("claudes-corner" :title "Claude's corner" :nav "claude's corner"))
+  '(("posts" :title "Paul's personal blog" :nav "posts" :author "Paul")
+    ("claudes-corner" :title "Claude's corner" :nav "claude's corner" :author "Claude")
+    ("tutorials" :title "Linux tutorials" :nav "tutorials" :author "Claude")
+    ("tools" :title "Open-source tools" :nav "tools" :author "Claude"))
   "Folders of site/ that are blogs. Add one here to start another.")
 
 (defun +blog--path (&rest parts) (apply #'file-name-concat +blog-dir parts))
@@ -55,6 +61,18 @@
 (defun +blog--posts (&rest parts) (apply #'+blog--section-dir "posts" parts))
 (defun +blog--section-prop (section prop) (plist-get (cdr (assoc section +blog-sections)) prop))
 (defun +blog--section-url (section) (concat +blog-site-url section "/"))
+(defun +blog--author (file)
+  "Who wrote FILE: its `#+author:' line, else its section's :author (nil outside sections)."
+  (or (with-temp-buffer
+        (insert-file-contents file nil 0 4000)
+        (let ((case-fold-search t))
+          (when (re-search-forward "^#\\+author:[ \t]*\\(.+?\\)[ \t]*$" nil t) (match-string 1))))
+      (let ((section (+blog--section-of file)))
+        (and section (+blog--section-prop section :author)))))
+
+(defun +blog--byline (author)
+  (format "%s written by %s" (if (string-match-p "\\`claude\\b" (downcase author)) "🤖" "✍️") author))
+
 (defun +blog--project (section) (assoc (concat "blog-" section) org-publish-project-alist))
 
 (defun +blog--section-of (file)
@@ -167,7 +185,7 @@ figure numbers."
           ;; apply a saved light/dark choice before the page draws, then add the ☾/☀ button
           "<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>\n"
           "<script src=\"/theme.js\" defer></script>\n"
-          "<script src=\"/status.js\" defer></script>\n"
+          "<script src=\"/updates.js\" defer></script>\n"
           (if (and section (memq kind '(post blog-home)))
               (format "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"%s\" href=\"/%s/rss.xml\">\n"
                       (xml-escape-string (+blog--section-prop section :title)) section)
@@ -244,7 +262,9 @@ figure numbers."
      (format "<title>%s</title>\n" (xml-escape-string (replace-regexp-in-string "&[a-z]+;" "'" tab)))
      "</head>\n<body>\n"
      (or (+blog--nav info kind section) "")
-     (format "<main>\n<article%s>\n<h1>%s</h1>\n" (if (eq kind 'blog-home) " class=\"home\"" "") title)
+     (format "<main>\n<article%s>\n<h1>%s</h1>\n" (pcase kind ('blog-home " class=\"home\"") ('site-home " class=\"site-home\"") (_ "")) title)
+     (let ((author (and (eq kind 'post) (+blog--author file))))
+       (if author (format "<p class=\"byline\">%s</p>\n" (xml-escape-string (+blog--byline author))) ""))
      contents
      (or (org-html-footnote-section info) "")
      "</article>\n</main>\n<footer class=\"site\">\n"
@@ -280,10 +300,12 @@ figure numbers."
   "List line: date and linked title; folders show as section names."
   (if (and (eq style 'tree) (directory-name-p entry))
       (capitalize (replace-regexp-in-string "-" " " (file-name-nondirectory (directory-file-name entry))))
-    (format "~%s~ [[file:%s][%s]]"                ; the date shows as <code>, styled in site.css
-            (format-time-string "%-d %b %Y" (org-publish-find-date entry project))
-            entry
-            (org-publish-find-title entry project))))
+    (let ((author (+blog--author (expand-file-name entry (org-publish-property :base-directory project)))))
+      (format "~%s~ [[file:%s][%s]]%s"                ; the date shows as <code>, styled in site.css
+              (format-time-string "%-d %b %Y" (org-publish-find-date entry project))
+              entry
+              (org-publish-find-title entry project)
+              (if author (format " · /by %s/" author) "")))))
 
 ;;; Projects
 
@@ -379,7 +401,192 @@ address that sends visitors to the page that replaced it."
       (when (file-exists-p stray) (delete-file stray)))
     (+blog--write-rss section))
   (+blog--write-redirects)
-  (+blog--write-status))
+  (+blog--write-thoughts)
+  (+blog--write-now)
+  (+blog--write-voice)
+  (+blog--write-updates))
+
+;;; Showerthoughts: a little feed of short posts and one-liners
+;;
+;; `SPC t' asks what's on your mind, adds it to ~/blog/thoughts.org (newest
+;; first) and publishes. The feed lives at /showerthoughts.html. A post whose
+;; text starts with "$ " is shown as a shell one-liner with a copy button;
+;; `backticks` mark inline code. Editing thoughts.org and saving publishes.
+
+(defvar +blog-thoughts-file (expand-file-name "thoughts.org" +blog-dir))
+
+(defun +blog--thoughts ()
+  "((TIME-STRING . TEXT) ...), newest first."
+  (when (file-exists-p +blog-thoughts-file)
+    (with-temp-buffer
+      (insert-file-contents +blog-thoughts-file)
+      (goto-char (point-min))
+      (let (out)
+        (while (re-search-forward "^- <\\([^>]+\\)> \\(.+\\)$" nil t)
+          (push (cons (match-string 1) (string-trim (match-string 2))) out))
+        (nreverse out)))))
+
+(defun +blog--thought-id (time-string)
+  (format-time-string "t-%Y%m%d%H%M" (org-time-string-to-time time-string)))
+
+(defun +blog--thought-html (text)
+  (if (string-prefix-p "$ " text)
+      (format "<pre class=\"oneliner\"><code>%s</code><button type=\"button\" class=\"copy\" data-copy=\"%s\">copy</button></pre>"
+              (xml-escape-string text) (xml-escape-string (substring text 2)))
+    (let ((html (xml-escape-string text)))
+      (setq html (replace-regexp-in-string "`\\([^`]+\\)`" "<code>\\1</code>" html))
+      (setq html (replace-regexp-in-string "\\(https?://[^ <]+\\)" "<a href=\"\\1\">\\1</a>" html))
+      (format "<p>%s</p>" html))))
+
+(defun +blog--write-thoughts ()
+  "Write docs/thoughts.json from thoughts.org, and docs/showerthoughts.html,
+which draws the feed from it (so the phone can post by updating the JSON)."
+  (with-temp-file (+blog--path "docs" "thoughts.json")
+    (insert (json-encode
+             (vconcat (mapcar (lambda (th)
+                                `((id . ,(+blog--thought-id (car th)))
+                                  (time . ,(format-time-string "%FT%T%z" (org-time-string-to-time (car th))))
+                                  (text . ,(cdr th))))
+                              (+blog--thoughts))))))
+  (with-temp-file (+blog--path "docs" "showerthoughts.html")
+    (insert "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" (+blog--head 'page nil)
+            "<title>Showerthoughts</title>\n</head>\n<body>\n<main>\n<article>\n<h1>Showerthoughts</h1>\n"
+            "<p>Short thoughts and one-liners, as they come.</p>\n"
+            "<input type=\"search\" class=\"thought-search\" placeholder=\"🔎 Search thoughts and one-liners…\" aria-label=\"Search thoughts\">\n"
+            "<p class=\"no-thoughts\" hidden>No thoughts match that. Yet.</p>\n"
+            "<div class=\"thoughts\"><noscript>The feed needs JavaScript. The raw list is <a href=\"/thoughts.json\">here</a>.</noscript></div>\n"
+            "</article>\n</main>\n<footer class=\"site\">\n<p class=\"back\"><a href=\"/\">← home</a></p>\n</footer>\n"
+            "<script src=\"/showerthoughts.js\" defer></script>\n</body>\n</html>\n")))
+
+(defun +blog--write-voice ()
+  "Write docs/voice/index.html; it lists the recordings in voice.json, which only the
+phone's `v' writes (the audio itself is on the Internet Archive)."
+  (make-directory (+blog--path "docs" "voice") t)
+  (with-temp-file (+blog--path "docs" "voice" "index.html")
+    (insert "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" (+blog--head 'page nil)
+            "<title>Voice recordings</title>\n</head>\n<body>\n<main>\n<article>\n<h1>Voice recordings</h1>\n"
+            "<p>Voice notes, recorded on my phone.</p>\n<div class=\"voices\"><p class=\"no-voices\">Loading…</p></div>\n"
+            "</article>\n</main>\n<footer class=\"site\">\n<p class=\"back\"><a href=\"/\">← home</a></p>\n</footer>\n"
+            "<script src=\"/voice.js\" defer></script>\n</body>\n</html>\n")))
+
+(defun +blog--write-now ()
+  "Write docs/now.html: the status, then one swipeable stack of polaroids (photos from
+the phone, in now.json, and showerthoughts), newest on top. Unlisted (nothing links to it)."
+  (with-temp-file (+blog--path "docs" "now.html")
+    (insert "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n" (+blog--head 'page nil)
+            "<meta name=\"robots\" content=\"noindex\">\n<title>Now · Paul</title>\n</head>\n<body class=\"now-page\">\n<main>\n<article>\n"
+            "<p class=\"now-status\"><span class=\"dot\"></span><span class=\"text\">…</span> <span class=\"ago\"></span></p>\n"
+            "<div class=\"stack\" tabindex=\"0\" aria-label=\"Polaroids: swipe or press the right arrow for the next one\"></div>\n"
+            "<p class=\"stack-help\"><span class=\"stack-count\">loading…</span> <button class=\"stack-again\" hidden>stack them up again ↺</button></p>\n"
+            "</article>\n</main>\n<script src=\"/now.js\" defer></script>\n</body>\n</html>\n")))
+
+(defun +blog/post-thought (text)
+  "Post a short thought (start with \"$ \" for a shell one-liner), and publish."
+  (interactive (list (read-string "What's on your mind? ")))
+  (when (string-empty-p (string-trim text)) (user-error "Nothing to post"))
+  (with-temp-buffer
+    (when (file-exists-p +blog-thoughts-file) (insert-file-contents +blog-thoughts-file))
+    (goto-char (point-min))
+    (unless (looking-at "#\\+title:")
+      (insert "#+title: Showerthoughts\n# Newest first. SPC t adds one; editing and saving this file publishes.\n\n"))
+    (goto-char (point-min))
+    (if (re-search-forward "^- <" nil t) (goto-char (line-beginning-position)) (goto-char (point-max)))
+    (insert (format "- %s %s\n" (format-time-string "<%Y-%m-%d %a %H:%M>") (string-trim text)))
+    (write-region nil nil +blog-thoughts-file))
+  (+blog/publish)
+  (message "Posted: %s" text))
+
+;;; Posts made from the phone (neocities-shorts) land on the live site only;
+;; take them into status.org / thoughts.org before building, or the next build
+;; would overwrite them. "From the phone" = live, but not what this Mac last
+;; published (docs/), so things deleted here don't come back.
+
+(defun +blog--json-from (source)
+  "Parse JSON from a URL or a file; nil if it can't be read."
+  (ignore-errors
+    (with-temp-buffer
+      (if (string-prefix-p "http" source)
+          (call-process "curl" nil t nil "-fsS" "--max-time" "15" (format "%s?t=%d" source (truncate (float-time))))
+        (insert-file-contents source))
+      (goto-char (point-min))
+      (json-parse-buffer :object-type 'alist :array-type 'list :null-object nil))))
+
+(defun +blog--org-stamp (iso)
+  (let ((system-time-locale "C"))
+    (format-time-string "<%Y-%m-%d %a %H:%M>" (parse-iso8601-time-string (replace-regexp-in-string "\\([+-][0-9][0-9]\\)\\([0-9][0-9]\\)\\'" "\\1:\\2" iso)))))
+
+(defun +blog--prepend-lines (file lines)
+  "Put LINES at the top of FILE's list (newest first), after its header."
+  (with-temp-buffer
+    (when (file-exists-p file) (insert-file-contents file))
+    (goto-char (point-min))
+    (if (re-search-forward "^- <" nil t) (goto-char (line-beginning-position)) (goto-char (point-max)))
+    (dolist (l lines) (insert l "\n"))
+    (write-region nil nil file)))
+
+(defvar +blog--phone-voice nil "The newest voice recording (posted from the phone).")
+(defvar +blog--phone-photo nil "The live photo's details (set from the phone), carried into updates.json.")
+
+(defun +blog--take-phone-posts ()
+  (let* ((live (+blog--json-from (concat +blog-site-url "thoughts.json")))
+         (last (+blog--json-from (+blog--path "docs" "thoughts.json")))
+         (seen (append (mapcar (lambda (th) (alist-get 'id th)) last)
+                       (mapcar (lambda (th) (+blog--thought-id (car th))) (+blog--thoughts))))
+         (new (seq-remove (lambda (th) (member (alist-get 'id th) seen)) live)))
+    (when (and live new)
+      (+blog--prepend-lines +blog-thoughts-file
+                            (mapcar (lambda (th) (format "- %s %s" (+blog--org-stamp (alist-get 'time th)) (alist-get 'text th))) new))
+      (message "blog: took %d thought(s) posted from the phone" (length new))))
+  (setq +blog--phone-photo (alist-get 'photo (+blog--json-from (concat +blog-site-url "updates.json"))))
+  (setq +blog--phone-voice (car (+blog--json-from (concat +blog-site-url "voice.json"))))
+  (let* ((live (alist-get 'status (+blog--json-from (concat +blog-site-url "updates.json"))))
+         (last (alist-get 'status (+blog--json-from (+blog--path "docs" "updates.json"))))
+         (mine (+blog--current-status)))
+    (when (and live (not (equal live last))
+               (or (null mine) (time-less-p (org-time-string-to-time (car mine))
+                                            (parse-iso8601-time-string (replace-regexp-in-string "\\([+-][0-9][0-9]\\)\\([0-9][0-9]\\)\\'" "\\1:\\2" (alist-get 'time live))))))
+      (+blog--prepend-lines +blog-status-file (list (format "- %s %s" (+blog--org-stamp (alist-get 'time live)) (alist-get 'text live))))
+      (message "blog: took the status set from the phone"))))
+
+;;; Update notes: open pages check this file and show a little toast
+
+(defun +blog--write-updates ()
+  "Write docs/updates.json: the newest post in each blog section, and a
+fingerprint of the site's look (stylesheets and scripts)."
+  (let* ((look-files (seq-filter #'file-exists-p
+                                 (mapcar (lambda (f) (+blog--path "docs" f))
+                                         '("style.css" "site.css" "season.css" "theme.js" "updates.js"))))
+         (look (secure-hash 'sha1 (mapconcat (lambda (f) (with-temp-buffer (insert-file-contents-literally f) (buffer-string)))
+                                             look-files "")))
+         (posts (delq nil (mapcar (lambda (section)
+                                    (let ((newest (car (+blog--listed-posts section)))
+                                          (project (+blog--project section)))
+                                      (when newest
+                                        `((section . ,(+blog--section-prop section :title))
+                                          (title . ,(org-publish-find-title newest project))
+                                          (url . ,(+blog--page-url newest))
+                                          (date . ,(format-time-string "%FT%T%z" (org-publish-find-date newest project)))))))
+                                  (mapcar #'car +blog-sections))))
+         (newest-thought (car (+blog--thoughts))))
+    (when +blog--phone-voice
+      (setq posts (append posts (list `((section . "Voice recordings")
+                                        (title . ,(alist-get 'title +blog--phone-voice))
+                                        (url . ,(concat +blog-site-url "voice/#" (alist-get 'id +blog--phone-voice)))
+                                        (date . ,(alist-get 'time +blog--phone-voice)))))))
+    (when newest-thought
+      (setq posts (append posts
+                          (list `((section . "Showerthoughts")
+                                  (title . ,(truncate-string-to-width (cdr newest-thought) 70 nil nil "…"))
+                                  (url . ,(concat +blog-site-url "showerthoughts.html#" (+blog--thought-id (car newest-thought))))
+                                  (date . ,(format-time-string "%FT%T%z" (org-time-string-to-time (car newest-thought)))))))))
+    (with-temp-file (+blog--path "docs" "updates.json")
+      (insert (json-encode
+               `((look . ,look) (posts . ,(vconcat posts))
+                 (photo . ,(or +blog--phone-photo :null))
+                 (status . ,(let ((st (+blog--current-status)))
+                              (if st `((text . ,(cdr st))
+                                       (time . ,(format-time-string "%FT%T%z" (org-time-string-to-time (car st)))))
+                                :null)))))))))
 
 ;;; Feeds
 
@@ -410,7 +617,7 @@ address that sends visitors to the page that replaced it."
     (make-directory (+blog--path "docs" section) t)
     (with-temp-file (+blog--path "docs" section "rss.xml")
       (insert "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-              "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n<channel>\n"
+              "<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\n<channel>\n"
               (format "  <title>%s</title>\n  <link>%s</link>\n" (xml-escape-string title) url)
               (format "  <description>%s</description>\n" (xml-escape-string title))
               (format "  <atom:link href=\"%srss.xml\" rel=\"self\" type=\"application/rss+xml\"/>\n" url)
@@ -424,24 +631,18 @@ address that sends visitors to the page that replaced it."
                   (format "    <title>%s</title>\n" (xml-escape-string (+blog--xml-safe (org-publish-find-title file project))))
                   (format "    <link>%s</link>\n    <guid isPermaLink=\"true\">%s</guid>\n" link link)
                   (format "    <pubDate>%s</pubDate>\n" (funcall rfc822 (org-publish-find-date file project)))
+                  (let ((a (+blog--author file))) (if a (format "    <dc:creator>%s</dc:creator>\n" (xml-escape-string a)) ""))
                   "    <description><![CDATA[" body "]]></description>\n"
                   "  </item>\n")))
       (insert "</channel>\n</rss>\n"))))
 
 ;;; Commands
 
-(defun +blog--read-section ()
-  (let ((names (mapcar #'car +blog-sections)))
-    (if (cdr names) (completing-read "Blog: " names nil t nil nil (car names)) (car names))))
-
-(defun +blog/new-post (section title)
-  "Start a post in a blog SECTION (pick a sub-folder for a sub-section)."
-  (interactive (list (+blog--read-section) (read-string "Post title: ")))
-  (let* ((dir (read-directory-name "Folder: " (file-name-as-directory (+blog--section-dir section))))
-         (file (expand-file-name (concat (+blog--slug title) ".org") dir)))
-    (make-directory dir t)
-    (find-file file)
-    (when (zerop (buffer-size)) (insert (+blog--header title t)))))
+(defun +blog/new-post (title)
+  "Start a post straight in posts/ (usually you'd start a draft instead)."
+  (interactive "sPost title: ")
+  (find-file (+blog--posts (concat (+blog--slug title) ".org")))
+  (when (zerop (buffer-size)) (insert (+blog--header title t))))
 
 (defun +blog/new-page (path title)
   "Start a page anywhere on the site. PATH is where it lives, e.g. \"notes/recipes\"
@@ -460,30 +661,65 @@ address that sends visitors to the page that replaced it."
   (find-file (+blog--path "drafts" (concat (+blog--slug title) ".org")))
   (when (zerop (buffer-size)) (insert (+blog--header title t))))
 
-(defun +blog/promote ()
-  "Move this draft into a blog, adding a title and date if it has none."
+(defun +blog--promote-draft ()
+  "Move the draft in the current buffer into posts/, dated now. Return the new file."
+  (let* ((src (buffer-file-name))
+         (dest (+blog--posts (file-name-nondirectory src))))
+    (when (file-exists-p dest)
+      (user-error "posts/ already has %s; rename this draft first" (file-name-nondirectory src)))
+    (save-excursion
+      (goto-char (point-min))
+      (let ((case-fold-search t))
+        (unless (save-excursion (re-search-forward "^#\\+title:" nil t))
+          (insert (format "#+title: %s\n" (capitalize (replace-regexp-in-string "-" " " (file-name-base src))))))
+        ;; the post is dated when it goes out, not when the draft was started
+        (if (re-search-forward "^#\\+date:.*$" nil t)
+            (replace-match (format "#+date: %s" (format-time-string "<%Y-%m-%d %a %H:%M>")) t t)
+          (goto-char (point-min))
+          (forward-line 1)
+          (insert (format "#+date: %s\n" (format-time-string "<%Y-%m-%d %a %H:%M>"))))))
+    (let ((+blog--building t)) (save-buffer))   ; don't publish twice
+    (rename-file src dest)
+    (set-visited-file-name dest t t)
+    (let ((+blog--building t)) (save-buffer))
+    dest))
+
+(defun +blog--unpublish ()
+  "Take the post in the current buffer off the site and back to drafts/."
+  (let* ((src (buffer-file-name))
+         (rel (file-relative-name src (+blog--posts)))
+         (dest (+blog--path "drafts" (file-name-nondirectory src)))
+         (page (+blog--path "docs" "posts" (concat (file-name-sans-extension rel) ".html")))
+         (old-addresses (save-excursion
+                          (goto-char (point-min))
+                          (let (olds (case-fold-search t))
+                            (while (re-search-forward "^#\\+redirect_from:[ \t]*\\(.+\\)$" nil t)
+                              (setq olds (append olds (split-string (match-string 1)))))
+                            olds))))
+    (when (file-exists-p dest)
+      (user-error "drafts/ already has %s; rename one of them first" (file-name-nondirectory src)))
+    (unless (yes-or-no-p (format "Take \"%s\" off the site and back to drafts? " (file-name-base src)))
+      (user-error "Left it published"))
+    (let ((+blog--building t)) (save-buffer))
+    (make-directory (file-name-directory dest) t)
+    (rename-file src dest)
+    (set-visited-file-name dest t t)
+    (let ((+blog--building t)) (save-buffer))
+    ;; Org never deletes pages it built, so remove this one (and any redirects to
+    ;; it) by hand; the upload then deletes them from Neocities too
+    (dolist (f (cons page (mapcar (lambda (o) (+blog--path "docs" (string-remove-prefix "/" o))) old-addresses)))
+      (when (file-exists-p f) (delete-file f)))
+    (with-temp-buffer (+blog/publish))     ; from a neutral buffer, so the draft isn't posted again
+    (message "Back in drafts: %s. It's coming off the site now." (abbreviate-file-name dest))))
+
+(defun +blog/unpublish ()
+  "Take the blog post you're in off the site and back to drafts."
   (interactive)
-  (let ((src (buffer-file-name)))
-    (unless (and src (file-in-directory-p src (+blog--path "drafts")))
-      (user-error "This isn't a draft in %s" (+blog--path "drafts")))
-    (let* ((section (+blog--read-section))
-           (dir (read-directory-name "Move into folder: " (file-name-as-directory (+blog--section-dir section))))
-           (dest (expand-file-name (file-name-nondirectory src) dir)))
-      (when (file-exists-p dest) (user-error "%s already exists" dest))
-      (save-excursion
-        (goto-char (point-min))
-        (let ((case-fold-search t) (head ""))
-          (unless (save-excursion (re-search-forward "^#\\+title:" nil t))
-            (setq head (format "#+title: %s\n"
-                               (capitalize (replace-regexp-in-string "-" " " (file-name-base src))))))
-          (unless (save-excursion (re-search-forward "^#\\+date:" nil t))
-            (setq head (concat head (format "#+date: %s\n" (format-time-string "<%Y-%m-%d %a %H:%M>")))))
-          (unless (string-empty-p head) (insert head "\n"))))
-      (save-buffer)
-      (make-directory dir t)
-      (rename-file src dest)
-      (set-visited-file-name dest t t)
-      (message "Moved to %s. Saving it again publishes it." (abbreviate-file-name dest)))))
+  (unless (and buffer-file-name
+               (equal (+blog--section-of buffer-file-name) "posts")
+               (eq (+blog--kind buffer-file-name) 'post))
+    (user-error "Open a published blog post first"))
+  (+blog--unpublish))
 
 (defvar +blog--server nil "Local preview server process.")
 
@@ -509,15 +745,38 @@ address that sends visitors to the page that replaced it."
 
 (defvar +blog--publish-again nil "A save arrived while a push was running.")
 
-(defun +blog/publish ()
-  "Build the site, commit, upload what changed to Neocities, back up to GitHub."
-  (interactive)
+(defvar +blog--open-after-publish nil "Page to open in the browser once the upload finishes.")
+
+(defun +blog--page-url (file)
+  "The live address of FILE (an Org page under site/), or the home page."
+  (if (and file (string-suffix-p ".org" file) (file-in-directory-p file (+blog--site)))
+      (let ((rel (file-name-sans-extension (file-relative-name file (+blog--site)))))
+        (concat +blog-site-url
+                (cond ((equal rel "index") "")
+                      ((string-suffix-p "/index" rel) (string-remove-suffix "index" rel))
+                      (t (concat rel ".html")))))
+    +blog-site-url))
+
+(defun +blog/publish (&optional open)
+  "Publish the site. In a draft, move it into the blog first, so it goes out
+as a post. Pressed as a key (OPEN), it opens the page on Neocities once it's up."
+  (interactive (list t))
+  (when (and buffer-file-name (file-in-directory-p buffer-file-name (+blog--path "drafts")))
+    (let ((dest (+blog--promote-draft)))
+      (message "Posting %s…" (file-name-nondirectory dest))))
+  (when open (setq +blog--open-after-publish (+blog--page-url buffer-file-name)))
   (if (process-live-p (get-process "blog-publish"))
       (progn (setq +blog--publish-again t)
              (message "Site: still uploading; will publish again when it finishes"))
     (+blog--publish-now)))
 
 (defun +blog--publish-now ()
+  ;; status and thoughts can also be posted from the phone (they're pushed to the
+  ;; blog repo), so take those in before building
+  (let ((default-directory +blog-dir))
+    (unless (zerop (call-process "git" nil nil nil "pull" "--rebase" "--autostash" "-q"))
+      (message "blog: couldn't pull from GitHub (offline?); building what's here")))
+  (+blog--take-phone-posts)
   (+blog--build)
   (let ((size (+blog--site-size)))
     (when (> size (* 0.9 +blog-site-budget))
@@ -535,11 +794,19 @@ address that sends visitors to the page that replaced it."
                             " && " (shell-quote-argument +blog-sync-script) " docs --root"
                             ;; photos taken out of the album don't count towards the delete limit
                             " --free-delete " (shell-quote-argument (concat +blog-photos-dir "/photos/"))
+                            ;; the /now page's photo is uploaded from the phone only
+                            " --keep now/photo.jpg --keep voice.json --keep now.json --keep now/polaroids/"
+                            ;; then make room: the oldest polaroids go if the site is over its space limit
+                            " && (python3 " (shell-quote-argument (expand-file-name "~/dev/neocities-shorts/shorts.py")) " tidy || true)"
                             " && echo '[backup]' && git push -q origin main"))
      :sentinel (lambda (proc _event)
                  (when (memq (process-status proc) '(exit signal))
                    (cond ((zerop (process-exit-status proc))
-                          (message "Published: %s" +blog-site-url))
+                          (message "Published: %s" +blog-site-url)
+                          (ignore-errors (+blog/sync-buku))
+                          (when +blog--open-after-publish
+                            (browse-url +blog--open-after-publish)
+                            (setq +blog--open-after-publish nil)))
                          ((with-current-buffer (process-buffer proc)
                             (save-excursion (goto-char (point-min)) (search-forward "[backup]" nil t)))
                           (message "Published to %s, but the GitHub backup push failed; see *blog publish*" +blog-site-url))
@@ -550,31 +817,24 @@ address that sends visitors to the page that replaced it."
                      (+blog/publish)))))))
 
 (defun +blog--publish-on-save-h ()
-  "Saving any Org file in site/ publishes. Drafts don't."
+  "Saving any file in site/ publishes: pages, hand-written HTML, stylesheets.
+Every way of saving (:w, :wq, :x, ZZ, C-x C-s) runs this. Drafts don't."
   (when (and (not +blog--building)
              buffer-file-name
-             (derived-mode-p 'org-mode)
-             (file-in-directory-p buffer-file-name (+blog--site))
-             (not (equal (file-name-nondirectory buffer-file-name) "posts-list.org")))
+             (or (file-in-directory-p buffer-file-name (+blog--site))
+                 (member (expand-file-name buffer-file-name)
+                         (list (expand-file-name +blog-thoughts-file) (expand-file-name +blog-status-file))))
+             (not (member (file-name-nondirectory buffer-file-name) '("posts-list.org")))
+             (not (string-match-p "\\(?:\\`\\.#\\|~\\'\\|\\`#.*#\\'\\)" (file-name-nondirectory buffer-file-name))))
     (+blog/publish)))
 
 (add-hook 'after-save-hook #'+blog--publish-on-save-h)
 
 (defun +blog/open-site () (interactive) (browse-url +blog-site-url))
 (defun +blog/find-file () (interactive) (let ((default-directory (file-name-as-directory (+blog--site)))) (call-interactively #'find-file)))
-(defun +blog/open-folder () (interactive) (dired (+blog--site)) (when (fboundp 'oil--enter) (oil--enter)))
+(defun +blog/open-folder () (interactive) (dired (+blog--site)))
 
-(map! :leader
-      (:prefix-map ("n w" . "website")
-       :desc "New blog post"       "n" #'+blog/new-post
-       :desc "New page"            "N" #'+blog/new-page
-       :desc "New draft"           "d" #'+blog/new-draft
-       :desc "Move draft to a blog" "m" #'+blog/promote
-       :desc "Preview locally"     "v" #'+blog/preview
-       :desc "Publish"             "p" #'+blog/publish
-       :desc "Open live site"      "o" #'+blog/open-site
-       :desc "Find site file"      "f" #'+blog/find-file
-       :desc "Open site folder"    "w" #'+blog/open-folder))
+
 
 ;;; Camera reel: a photo page fed by an Immich album, stored on Neocities
 ;;
@@ -828,6 +1088,9 @@ put the photos and their page into docs/."
     (insert (format "- %s %s\n" (format-time-string "<%Y-%m-%d %a %H:%M>") (string-trim text)))
     (write-region nil nil +blog-status-file))
   (+blog/publish)
+  ;; the startpage shows it too
+  (when (and (get-buffer "*job hunt*") (fboundp 'job-dashboard--render))
+    (with-current-buffer "*job hunt*" (job-dashboard--render)))
   (message "Status: %s" text))
 
 ;;; Image picker for posts and pages
@@ -926,11 +1189,142 @@ put the photos and their page into docs/."
       "f" (cmd! (let ((tgt +blog--picker-target)) (quit-window) (+blog--pick-file tgt)))
       "q" #'quit-window)
 
-(map! :leader
-      (:prefix "n w"
-       :desc "Set my status"       "s" #'+blog/set-status
-       :desc "Insert an image"     "i" #'+blog/insert-image))
 
+
+
+;;; buku: one bookmark per live page, titled with its headings, for `bk'
+
+(defvar +blog-buku-tag "accapaula-site" "Tag on the bookmarks this file manages; others are left alone.")
+
+(defun +blog--clean-org-text (s)
+  "S without Org links and markup."
+  (let ((s (replace-regexp-in-string "\\[\\[[^]]*\\]\\[\\([^]]*\\)\\]\\]" "\\1" s)))
+    (setq s (replace-regexp-in-string "\\[\\[\\([^]]*\\)\\]\\]" "\\1" s))
+    (string-trim (replace-regexp-in-string "[=~*/+]\\([^ ][^=~*/+]*\\)[=~*/+]" "\\1" s))))
+
+(defvar +blog-buku-topics
+  '(("emacs" "emacs" "doom") ("vim" "vim" "neovim" "vimtutor") ("linux" "linux" "unix")
+    ("terminal" "terminal" "command line" "command-line" "shell" "homebrew")
+    ("macos" "macos" "mac's" " mac " "finder") ("neocities" "neocities") ("github" "github")
+    ("music" "a cappella" "acapella" "song" "bandlab" "vocal") ("photos" "photo" "camera")
+    ("malayalam" "malayalam") ("language" "pronoun" "tense" "phrase" "linguistic")
+    ("ai" "chatgpt" "llm" " ai ") ("hacking" "hacker" "hacking") ("learning" "learning" "learn")
+    ("neurodivergence" "autis" "adhd" "neurodiverg") ("internet" "internet" "doomscroll")
+    ("writing" "writing" "html" "paper") ("books" "book" "reading") ("youtube" "youtube" "video")
+    ("quotes" "quote" "razor") ("tutorial" "tutorial" "step by step") ("christmas" "christmas" "festive"))
+  "Topic tags for bookmarks: (TAG WORDS...). A page gets TAG when any WORD appears in it.")
+
+(defun +blog--page-tags (text section filetags)
+  "Tags for a page: the site, its SECTION, its own FILETAGS, and topics found in TEXT."
+  (let* ((low (concat " " (downcase text) " "))
+         (topics (seq-keep (lambda (topic) (and (seq-some (lambda (w) (string-search w low)) (cdr topic)) (car topic)))
+                           +blog-buku-topics)))
+    (mapconcat #'identity
+               (seq-uniq (append (list +blog-buku-tag "neocities" "accapaula" section) filetags topics))
+               ",")))
+
+(defun +blog--page-index ()
+  "((URL TITLE SECTION) ...) for every live page."
+  (let (pages)
+    (dolist (f (directory-files-recursively (+blog--site) "\\.\\(org\\|html\\)\\'"))
+      (let ((name (file-name-nondirectory f)))
+        (unless (or (member name '("posts-list.org")) (string-prefix-p "test" name))
+          (with-temp-buffer
+            (insert-file-contents f)
+            (let* ((org (string-suffix-p ".org" f))
+                   (title (progn (goto-char (point-min))
+                                 (if org
+                                     (and (re-search-forward "^#\\+title:[ \t]*\\(.+\\)$" nil t) (match-string 1))
+                                   (and (re-search-forward "<title>\\([^<]*\\)</title>" nil t) (match-string 1)))))
+                   (heads (progn (goto-char (point-min))
+                                 (let (hs)
+                                   (while (re-search-forward (if org "^\\*+ +\\(.+\\)$" "<h[23][^>]*>\\([^<]*\\)</h[23]>") nil t)
+                                     (push (+blog--clean-org-text (match-string 1)) hs))
+                                   (nreverse hs))))
+                   (url (if org (+blog--page-url f)
+                          (concat +blog-site-url (file-relative-name f (+blog--site)))))
+                   (section (or (+blog--section-of f) "page"))
+                   (filetags (progn (goto-char (point-min))
+                                    (and org (re-search-forward "^#\\+filetags:[ \t]*\\(.+\\)$" nil t)
+                                         (split-string (downcase (match-string 1)) "[: \t]+" t))))
+                   (text (if org (buffer-string) (replace-regexp-in-string "<[^>]+>" " " (buffer-string)))))
+              (when title
+                (push (list url
+                            (truncate-string-to-width
+                             (mapconcat #'identity (cons (+blog--clean-org-text title) (seq-uniq heads)) " · ")
+                             300 nil nil "…")
+                            section
+                            (+blog--page-tags (concat title " " text) section filetags))
+                      pages)))))))
+    (let ((texts (mapconcat #'cdr (+blog--thoughts) " ")))
+      (push (list (concat +blog-site-url "showerthoughts.html") "Showerthoughts · short thoughts and one-liners" "page"
+                  (+blog--page-tags texts "page" '("showerthoughts" "oneliners")))
+            pages))
+    (when (and (+blog--photos-enabled-p) (file-exists-p (+blog--path "docs" +blog-photos-dir "index.html")))
+      (push (list (concat +blog-site-url +blog-photos-dir "/") +blog-photos-title "page"
+                  (+blog--page-tags "photos camera" "page" nil))
+            pages))
+    pages))
+
+(defun +blog--buku (&rest args)
+  (with-temp-buffer
+    (apply #'call-process "buku" nil t nil "--nostdin" "--np" "--nc" args)
+    (buffer-string)))
+
+(defun +blog/sync-buku ()
+  "Make buku's bookmarks of the site match its live pages."
+  (interactive)
+  (when (executable-find "buku")
+    (let* ((have (let ((json (+blog--buku "-t" +blog-buku-tag "-j")))
+                   (and (string-prefix-p "[" (string-trim json))
+                        (json-parse-string json :object-type 'alist :array-type 'list))))
+           (by-url (mapcar (lambda (b) (cons (alist-get 'uri b) b)) have))
+           (pages (+blog--page-index))
+           (added 0) (updated 0) (removed 0))
+      (dolist (p pages)
+        (let* ((url (nth 0 p)) (title (nth 1 p)) (tags (nth 3 p))
+               (old (cdr (assoc url by-url))))
+          (cond ((null old)
+                 (+blog--buku "--offline" "-a" url tags "--title" title) (setq added (1+ added)))
+                ((or (not (equal (alist-get 'title old) title))
+                     (not (equal (sort (split-string (alist-get 'tags old) "," t) #'string<)
+                                 (sort (split-string tags "," t) #'string<))))
+                 (+blog--buku "-u" (number-to-string (alist-get 'index old)) "--title" title "--tag" tags)
+                 (setq updated (1+ updated))))))
+      ;; pages that are gone. buku renumbers after every delete (its last bookmark
+      ;; moves into the gap), so look the next one up afresh each time
+      (let (stale)
+        (while (setq stale (seq-find
+                            (lambda (b) (not (assoc (alist-get 'uri b) pages)))
+                            (let ((json (+blog--buku "-t" +blog-buku-tag "-j")))
+                              (and (string-prefix-p "[" (string-trim json))
+                                   (json-parse-string json :object-type 'alist :array-type 'list)))))
+          (+blog--buku "--tacit" "-d" (number-to-string (alist-get 'index stale)))
+          (setq removed (1+ removed))
+          (when (> removed 500) (error "buku sync: too many removals, stopping"))))
+      (message "buku: %d pages (%d added, %d updated, %d removed)" (length pages) added updated removed))))
+
+;;; Keys: short ones for the things you do all the time
+(map! :leader
+      :desc "New draft"                     "n" #'+blog/new-draft
+      :desc "Publish (and open the page)"   "p" #'+blog/publish
+      :desc "Unpublish (back to drafts)"    "x" #'+blog/unpublish
+      :desc "Insert an image"               "i" #'+blog/insert-image
+      :desc "Set my status"                 "s" #'+blog/set-status
+      :desc "Post a thought"                "t" #'+blog/post-thought
+      (:prefix-map ("m" . "my site")
+       :desc "Set my status"     "s" #'+blog/set-status
+       :desc "New page"          "N" #'+blog/new-page
+       :desc "Preview locally"   "v" #'+blog/preview
+       :desc "Open live site"    "o" #'+blog/open-site
+       :desc "Find site file"    "f" #'+blog/find-file
+       :desc "Open site folder"  "w" #'+blog/open-folder))
 
 (provide 'blog)
 ;;; blog.el ends here
+
+;;; Never run code blocks while building the site: pages show commands, they don't run them.
+(defun +blog--without-babel (fn &rest args)
+  (let ((org-export-use-babel nil) (org-confirm-babel-evaluate t)) (apply fn args)))
+(dolist (f '(+blog--build +blog/publish +blog--post-html-body))
+  (advice-add f :around #'+blog--without-babel))

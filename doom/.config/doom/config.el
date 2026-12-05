@@ -114,8 +114,8 @@
 (setq initial-buffer-choice #'job-dashboard)
 (map! :leader :desc "Job hunt dashboard" "o j" #'job-dashboard)
 
-;; ── Files, oil.nvim style: - opens the directory as an editable list ─
-(load! "oil")
+;; ── Files: - opens this file's folder in Dired (- again goes up) ──
+(map! :n "-" #'dired-jump)
 
 ;; ── Server and new windows ──────────────────────────────────────────
 ;; Emacs runs as a daemon from login (launchd: org.gnu.emacs.daemon), and the
@@ -132,19 +132,16 @@ Run in a frame just made by `emacsclient -c'."
 
 ;; ── zoxide: frequent directories, shared with the shell's `z` ───────
 ;; Every file and directory opened here is added to zoxide's list.
-;; SPC f z  pick a frequent directory, then a file in it
-;; SPC f Z  open a frequent directory as an editable list (oil style)
+;; SPC z  jump to a frequent folder, opened in Dired
 (use-package! zoxide
   :defer t
   :init
   (add-hook 'find-file-hook #'zoxide-add)
   (add-hook 'dired-mode-hook #'zoxide-add)
-  (map! :leader
-        :desc "Find file in frequent dir" "f z" #'zoxide-find-file
-        :desc "Open frequent dir"         "f Z" #'zoxide-travel)
+  (map! :leader :desc "Jump to a frequent folder (zoxide)" "z" #'zoxide-travel)
   :config
   (setq zoxide-travel-callback-function
-        (lambda (dir) (dired dir) (when (fboundp 'oil--enter) (oil--enter)))))
+        #'dired))
 
 ;; ── Blog: ~/blog, published to paul-joshy.github.io (SPC n w) ───────
 (load! "blog")
@@ -154,3 +151,9 @@ Run in a frame just made by `emacsclient -c'."
 
 ;; Dired shows just the file names; press ( to toggle the details
 (add-hook 'dired-mode-hook #'dired-hide-details-mode)
+
+;; Doom only hides details in dirvish's own views; hide them in every folder (the - view too)
+(after! dirvish (setq dirvish-hide-details t))
+
+;; SPC . opens the file manager (dirvish) in this file's folder
+(map! :leader :desc "File manager" "." #'dirvish)

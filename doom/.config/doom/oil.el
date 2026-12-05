@@ -8,6 +8,7 @@
 ;;   edit   change a name to rename it; type a path (sub/name) to move it
 ;;   dd     delete (marks the line; you confirm on save)
 ;;   o      new file; end the name with / for a directory
+;;   (      show or hide the details (size, date, permissions)
 ;;   :w     apply the changes · C-c C-k discard them · q close
 ;;
 ;; Unlike oil.nvim, new files are created with `o' rather than by typing a new
@@ -24,9 +25,11 @@
        (not (string= (buffer-string) wdired--old-content))))
 
 (defun oil--enter ()
-  "Make the current Dired buffer editable, with details hidden."
+  "Make the current Dired buffer editable, with details hidden (even in a
+buffer that was left showing them)."
+  (when (memq major-mode '(dired-mode wdired-mode))
+    (dired-hide-details-mode 1))
   (when (eq major-mode 'dired-mode)
-    (dired-hide-details-mode 1)
     (wdired-change-to-wdired-mode)
     (when (bound-and-true-p evil-local-mode) (evil-normal-state))))
 
@@ -129,6 +132,7 @@
       :n "o"   #'oil-create
       :n "i"   #'oil--enter
       :map wdired-mode-map
+      :n "("   #'dired-hide-details-mode   ; show or hide the details, as in plain Dired
       :n "-"   #'oil-up
       :n "RET" #'oil-open
       :n "o"   #'oil-create

@@ -1,5 +1,5 @@
 #!/opt/homebrew/opt/ruby/bin/ruby
-# neocities-sync.rb LOCAL_DIR (REMOTE_DIR | --root) [--dry-run] [--max-delete N] [--free-delete PREFIX]
+# neocities-sync.rb LOCAL_DIR (REMOTE_DIR | --root) [--dry-run] [--max-delete N] [--free-delete PREFIX] [--keep PATH or FOLDER/]
 #
 # Mirror LOCAL_DIR onto your Neocities site: upload new and changed files,
 # delete files that no longer exist locally.
@@ -16,12 +16,19 @@ require 'neocities'
 require 'json'
 require 'digest'
 
+$stdout.sync = true   # print progress as it happens, even into a pipe
+
 args = ARGV.dup
 dry_run = !args.delete('--dry-run').nil?
 root = !args.delete('--root').nil?
 max_delete = 10
 if (i = args.index('--max-delete'))
   max_delete = Integer(args[i + 1])
+  args.slice!(i, 2)
+end
+keep = []                                  # remote files that live only on the site (e.g. a photo posted from the phone)
+while (i = args.index('--keep'))
+  keep << args[i + 1].to_s.sub(%r{\A/+}, '')
   args.slice!(i, 2)
 end
 free_delete = []
@@ -62,7 +69,8 @@ Dir.glob('**/*', base: local).sort.each do |rel|
 end
 
 uploads = wanted.reject { |rpath, path| on_site[rpath] == Digest::SHA1.file(path).hexdigest }
-deletes = on_site.keys - wanted.keys
+# a --keep ending in / keeps everything under that folder (e.g. now/food/)
+deletes = (on_site.keys - wanted.keys - keep).reject { |rpath| keep.any? { |k| k.end_with?('/') && rpath.start_with?(k) } }
 
 counted = deletes.reject { |rpath| free_delete.any? { |pre| !pre.empty? && rpath.start_with?(pre) } }
 if counted.size > max_delete
@@ -70,6 +78,7 @@ if counted.size > max_delete
   abort "Refusing to delete #{counted.size} files (limit #{max_delete}). If that's intended, run with --max-delete #{counted.size}."
 end
 
+puts "plan: #{uploads.size} uploads, #{deletes.size} deletions"
 failed = false
 uploads.each do |rpath, path|
   puts "#{dry_run ? 'would upload' : 'upload'}  #{rpath}"
