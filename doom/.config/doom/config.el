@@ -151,3 +151,6 @@ Run in a frame just made by `emacsclient -c'."
 ;; Camera reel (/camera-reel/): the photos in the Immich album "blog",
 ;; stored on Neocities. Set to nil to switch it off.
 (setq +blog-photos-album "blog")
+
+;; Dired shows just the file names; press ( to toggle the details
+(add-hook 'dired-mode-hook #'dired-hide-details-mode)
