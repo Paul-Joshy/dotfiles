@@ -75,6 +75,7 @@ Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (
 | `SPC C` (or `C-c c`) then `r` / `o` / `x` / `t` / `m` | Send region or buffer / send this file / ask with file and line / toggle the panel / all commands |
 | `SPC f z` / `SPC f Z` | Pick a frequent directory (zoxide), then a file in it / open it as an editable list. Directories opened in Emacs are added to zoxide, so `z` in the shell knows them too |
 | `SPC n w` then `n` / `N` / `d` / `m` | Website: new blog post / new page anywhere (e.g. `notes/recipes`) / new private draft / move this draft into `posts/` |
+| `SPC n w s` / `SPC n w i` | Set your status (the pill on every page) / insert an image into this page (album photos, or `f` for any file, metadata stripped) |
 | `SPC n w` then `v` / `p` / `o` | Blog: preview on localhost / publish (build, commit, push) / open the live site. Saving any post in `posts/` also publishes; drafts never do |
 | `-` | Open this file's directory as an editable list; in a directory, go up |
 | `RET` | Open the file or directory at point |

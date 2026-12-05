@@ -167,6 +167,7 @@ figure numbers."
           ;; apply a saved light/dark choice before the page draws, then add the ☾/☀ button
           "<script>try{var t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>\n"
           "<script src=\"/theme.js\" defer></script>\n"
+          "<script src=\"/status.js\" defer></script>\n"
           (if (and section (memq kind '(post blog-home)))
               (format "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"%s\" href=\"/%s/rss.xml\">\n"
                       (xml-escape-string (+blog--section-prop section :title)) section)
@@ -377,7 +378,8 @@ address that sends visitors to the page that replaced it."
     (let ((stray (+blog--path "docs" section "posts-list.html")))
       (when (file-exists-p stray) (delete-file stray)))
     (+blog--write-rss section))
-  (+blog--write-redirects))
+  (+blog--write-redirects)
+  (+blog--write-status))
 
 ;;; Feeds
 
@@ -758,6 +760,177 @@ put the photos and their page into docs/."
   "Bytes in docs/, i.e. what the site takes on Neocities."
   (apply #'+ (mapcar (lambda (f) (file-attribute-size (file-attributes f)))
                      (directory-files-recursively (+blog--path "docs") "" nil))))
+
+;;; Status: a little "what I'm up to" pill on every page
+;;
+;; `SPC n w s' asks what you're up to, adds it to ~/blog/status.org (newest
+;; first; the history stays on your Mac) and publishes. The site only gets
+;; status.js, which draws the pill in the bottom-left corner and shows how long
+;; ago it was set, like a WhatsApp status.
+
+(defvar +blog-status-file (expand-file-name "status.org" +blog-dir))
+
+(defun +blog--current-status ()
+  "(TIME-STRING . TEXT) of the newest status, or nil."
+  (when (file-exists-p +blog-status-file)
+    (with-temp-buffer
+      (insert-file-contents +blog-status-file)
+      (goto-char (point-min))
+      (when (re-search-forward "^- <\\([^>]+\\)> \\(.+\\)$" nil t)
+        (cons (match-string 1) (string-trim (match-string 2)))))))
+
+(defun +blog--write-status ()
+  "Write docs/status.js from the newest status (an empty script when there is none)."
+  (let ((status (+blog--current-status)))
+    (with-temp-file (+blog--path "docs" "status.js")
+      (insert "// What Paul is up to. Generated from status.org by blog.el; edit with SPC n w s.\n")
+      (when status
+        (insert
+         (format "window.SITE_STATUS = %s;\n"
+                 (json-encode `((text . ,(cdr status))
+                                (time . ,(format-time-string "%FT%T%z" (org-time-string-to-time (car status)))))))
+         "(function () {
+  var s = window.SITE_STATUS;
+  if (!s || !s.text) return;
+  function ago(iso) {
+    var mins = Math.max(0, Math.round((Date.now() - new Date(iso.replace(/([+-]\\d\\d)(\\d\\d)$/, '$1:$2'))) / 60000));
+    if (mins < 1) return 'just now';
+    if (mins < 60) return mins + 'm ago';
+    var h = Math.round(mins / 60); if (h < 24) return h + 'h ago';
+    var d = Math.round(h / 24); return d < 30 ? d + 'd ago' : 'a while ago';
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var pill = document.createElement('aside');
+    pill.className = 'status-pill';
+    pill.setAttribute('role', 'status');
+    pill.title = 'What Paul is up to';
+    var dot = document.createElement('span'); dot.className = 'dot';
+    var text = document.createElement('span'); text.className = 'text'; text.textContent = s.text;
+    var when = document.createElement('span'); when.className = 'ago'; when.textContent = ago(s.time);
+    pill.append(dot, text, when);
+    pill.addEventListener('click', function () { pill.classList.toggle('open'); });
+    document.body.appendChild(pill);
+  });
+})();
+")))))
+
+(defun +blog/set-status (text)
+  "Set what you're up to right now, and publish it."
+  (interactive (list (read-string "What are you up to? " (cdr (+blog--current-status)))))
+  (when (string-empty-p (string-trim text)) (user-error "Status is empty"))
+  (with-temp-buffer
+    (when (file-exists-p +blog-status-file) (insert-file-contents +blog-status-file))
+    (goto-char (point-min))
+    (unless (looking-at "#\\+title:")
+      (insert "#+title: Status history\n# Newest first. SPC n w s adds a line; the newest one is on the website.\n\n"))
+    (goto-char (point-min))
+    (if (re-search-forward "^- <" nil t) (goto-char (line-beginning-position)) (goto-char (point-max)))
+    (insert (format "- %s %s\n" (format-time-string "<%Y-%m-%d %a %H:%M>") (string-trim text)))
+    (write-region nil nil +blog-status-file))
+  (+blog/publish)
+  (message "Status: %s" text))
+
+;;; Image picker for posts and pages
+;;
+;; `SPC n w i' in an Org page under site/ shows the photos in the camera reel's
+;; album as thumbnails. Pick one (RET or click), give it a caption, and it's
+;; copied into an images/ folder next to the page and inserted where you were.
+;; `f' picks any image from your Mac instead: it's turned upright, stripped of
+;; all metadata (location included) and resized for the web before it's copied.
+
+(defvar-local +blog--picker-target nil "Marker where the picked image goes.")
+
+(define-derived-mode +blog-image-picker-mode special-mode "Pick image"
+  "Pick a photo to put in a page.")
+
+(defun +blog--images-dir (page-file)
+  (expand-file-name "images" (file-name-directory page-file)))
+
+(defun +blog--insert-image-link (target file caption)
+  "Insert FILE (inside the page's images/ folder) at marker TARGET, with CAPTION."
+  (with-current-buffer (marker-buffer target)
+    (save-excursion
+      (goto-char target)
+      (unless (bolp) (insert "\n"))
+      (unless (string-empty-p caption) (insert "#+caption: " caption "\n"))
+      (insert (format "[[file:%s]]\n" (file-relative-name file (file-name-directory (buffer-file-name))))))
+    (message "Inserted %s. Saving publishes it." (file-name-nondirectory file))))
+
+(defun +blog--pick-album-photo (target id caption)
+  (let* ((page (buffer-file-name (marker-buffer target)))
+         (src (+blog--photo-file id "preview"))
+         (dir (+blog--images-dir page))
+         (dest (expand-file-name (concat id "." (file-name-extension src)) dir)))
+    (make-directory dir t)
+    (unless (file-exists-p dest) (copy-file src dest))
+    (+blog--insert-image-link target dest (read-string "Caption (optional): " caption))))
+
+(defun +blog--pick-file (target)
+  "Pick an image from disk, clean it and copy it next to the page."
+  (let* ((src (read-file-name "Image: " "~/Pictures/" nil t))
+         (page (buffer-file-name (marker-buffer target)))
+         (dir (+blog--images-dir page))
+         (dest (expand-file-name (concat (+blog--slug (file-name-base src)) ".jpg") dir)))
+    (make-directory dir t)
+    (when (file-exists-p dest) (user-error "%s already exists" dest))
+    ;; upright, no metadata (no GPS, no camera details), at most 1600px, as JPEG
+    (unless (zerop (call-process "magick" nil nil nil (expand-file-name src)
+                                 "-auto-orient" "-strip" "-resize" "1600x1600>" "-quality" "85" dest))
+      (user-error "Couldn't convert %s" src))
+    (+blog--insert-image-link target dest (read-string "Caption (optional): "))))
+
+(defun +blog/insert-image ()
+  "Pick a photo from the camera reel's album (or any image with `f') for this page."
+  (interactive)
+  (unless (and buffer-file-name (derived-mode-p 'org-mode) (file-in-directory-p buffer-file-name (+blog--site)))
+    (user-error "Open a page under %s first" (abbreviate-file-name (+blog--site))))
+  (let* ((target (point-marker))
+         (meta (and (file-exists-p (+blog--photos-meta-file))
+                    (with-temp-buffer (insert-file-contents (+blog--photos-meta-file))
+                                      (json-parse-buffer :object-type 'alist :array-type 'list))))
+         (photos (seq-filter (lambda (p) (+blog--photo-file (alist-get 'id p) "thumbnail"))
+                             (alist-get 'photos meta)))
+         (buf (get-buffer-create "*Pick an image*")))
+    (with-current-buffer buf
+      (+blog-image-picker-mode)
+      (setq +blog--picker-target target)
+      (let ((inhibit-read-only t)
+            (per-row (max 1 (/ (window-pixel-width (selected-window)) 180))))
+        (erase-buffer)
+        (insert (propertize "Pick a photo" 'face '(:height 1.3 :weight bold))
+                (propertize (format "   for %s\n" (file-name-nondirectory (buffer-file-name (marker-buffer target))))
+                            'face 'shadow)
+                (propertize "RET or click: insert · f: an image from your Mac · q: close\n\n" 'face 'shadow))
+        (if (null photos)
+            (insert "No album photos yet. Publish once with Immich running, or press f to pick a file.\n")
+          (seq-do-indexed
+           (lambda (p i)
+             (let ((id (alist-get 'id p)) (caption (alist-get 'caption p)))
+               (insert-text-button
+                " " 'display (create-image (+blog--photo-file id "thumbnail") nil nil :max-width 160 :max-height 120 :margin 6)
+                'action (lambda (_) (let ((tgt +blog--picker-target)) (quit-window) (+blog--pick-album-photo tgt id caption)))
+                'help-echo (let ((d (alist-get 'date p))) (if (string-empty-p d) "photo" (substring d 0 10)))
+                'follow-link t)
+               (when (zerop (% (1+ i) per-row)) (insert "\n"))))
+           photos))
+        (goto-char (point-min))
+        (forward-button 1 nil nil t)))
+    (pop-to-buffer buf)))
+
+(map! :map +blog-image-picker-mode-map
+      :n "RET" #'push-button
+      :n "f" (cmd! (let ((tgt +blog--picker-target)) (quit-window) (+blog--pick-file tgt)))
+      :n "q" #'quit-window
+      :n "l" #'forward-button :n "h" #'backward-button
+      "RET" #'push-button
+      "f" (cmd! (let ((tgt +blog--picker-target)) (quit-window) (+blog--pick-file tgt)))
+      "q" #'quit-window)
+
+(map! :leader
+      (:prefix "n w"
+       :desc "Set my status"       "s" #'+blog/set-status
+       :desc "Insert an image"     "i" #'+blog/insert-image))
+
 
 (provide 'blog)
 ;;; blog.el ends here
