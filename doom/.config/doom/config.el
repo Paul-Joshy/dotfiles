@@ -148,8 +148,6 @@ Run in a frame just made by `emacsclient -c'."
 
 ;; ── Blog: ~/blog, published to paul-joshy.github.io (SPC n w) ───────
 (load! "blog")
-;; Photos page: Immich album "blog", photos hosted on Cloudflare R2.
-;; It switches on once `+blog-photos-base-url' is set to the bucket's public URL.
-(setq +blog-photos-album "blog"
-      +blog-photos-remote "r2:blog-photos/photos"
-      +blog-photos-base-url nil)
+;; Immich corner (/immich-corner/): the photos in the Immich album "blog",
+;; stored on Neocities. Set to nil to switch it off.
+(setq +blog-photos-album "blog")

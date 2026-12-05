@@ -1,12 +1,13 @@
 #!/opt/homebrew/opt/ruby/bin/ruby
-# neocities-sync.rb LOCAL_DIR (REMOTE_DIR | --root) [--dry-run] [--max-delete N]
+# neocities-sync.rb LOCAL_DIR (REMOTE_DIR | --root) [--dry-run] [--max-delete N] [--free-delete PREFIX]
 #
 # Mirror LOCAL_DIR onto your Neocities site: upload new and changed files,
 # delete files that no longer exist locally.
 #   REMOTE_DIR   mirror into that folder only; nothing outside it is touched
 #   --root       mirror the whole site (LOCAL_DIR is the complete site)
 # As a guard against a broken build wiping the site, it refuses to delete more
-# than --max-delete files (default 10) in one run.
+# than --max-delete files (default 10) in one run. Files under a --free-delete
+# PREFIX (e.g. a photo folder that follows an album) don't count towards it.
 #
 # The API key comes from NEOCITIES_API_KEY or the neocities gem's saved config
 # (run `neocities list /` once to save one).
@@ -21,6 +22,11 @@ root = !args.delete('--root').nil?
 max_delete = 10
 if (i = args.index('--max-delete'))
   max_delete = Integer(args[i + 1])
+  args.slice!(i, 2)
+end
+free_delete = []
+while (i = args.index('--free-delete'))
+  free_delete << args[i + 1].to_s.sub(%r{\A/+}, '')
   args.slice!(i, 2)
 end
 local, remote = args
@@ -58,9 +64,10 @@ end
 uploads = wanted.reject { |rpath, path| on_site[rpath] == Digest::SHA1.file(path).hexdigest }
 deletes = on_site.keys - wanted.keys
 
-if deletes.size > max_delete
-  deletes.each { |rpath| warn "  would delete #{rpath}" }
-  abort "Refusing to delete #{deletes.size} files (limit #{max_delete}). If that's intended, run with --max-delete #{deletes.size}."
+counted = deletes.reject { |rpath| free_delete.any? { |pre| !pre.empty? && rpath.start_with?(pre) } }
+if counted.size > max_delete
+  counted.each { |rpath| warn "  would delete #{rpath}" }
+  abort "Refusing to delete #{counted.size} files (limit #{max_delete}). If that's intended, run with --max-delete #{counted.size}."
 end
 
 failed = false

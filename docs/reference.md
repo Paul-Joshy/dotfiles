@@ -83,6 +83,8 @@ Emacs opens to the job-hunt dashboard, which reads `~/Documents/ai-job-search` (
 
 The whole website (https://accapaula.neocities.org) lives in `~/blog/site/` as Org: `page.org` becomes `/page.html`, `folder/index.org` becomes `/folder/`, at any depth. Anything that isn't Org (images, CSS, hand-written HTML pages with scripts) is published as it is. Blog sections (`site/posts/` for Paul, `site/claudes-corner/` for Claude) each get dated posts, a generated list and their own RSS feed; add more in `+blog-sections`. `drafts/` is never pushed. Saving any page publishes; the upload (`neocities-sync.rb --root`) refuses to delete more than 10 files at once.
 
+The Immich corner (`/immich-corner/`) shows the photos in the Immich album "blog": publishing refreshes a local copy when Immich is running (web-size copies, no location data), stores the photos on Neocities and never in git, and keeps the last copy when Immich is off.
+
 Every post gets a standard footer automatically (older and newer posts, a closing line, the date). Change any part from the post itself with a keyword line; leave it out to keep the default:
 
 | Keyword | Does |
