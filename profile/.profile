@@ -14,3 +14,8 @@ alias es="nvim $s && update_shortcuts"
 alias r="source ranger"
 
 alias profile="nvim ~/.profile && source ~/.profile"
+
+if [ -d "$HOME/Downloads/platform-tools" ] ; then
+ export PATH="$HOME/Downloads/platform-tools:$PATH"
+fi
+

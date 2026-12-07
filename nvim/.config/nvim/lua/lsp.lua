@@ -29,9 +29,53 @@ function M.setup()
     capabilities = capabilities,
   })
 
+  -- lspconfig.ts_ls.setup({
+  --   on_attach = on_attach,
+  --   capabilities = capabilities,
+  -- })
+
+  -- lspconfig.ts_ls.setup({
+  -- on_attach = on_attach,
+  -- capabilities = capabilities,
+  -- filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
+
   lspconfig.ts_ls.setup({
     on_attach = on_attach,
     capabilities = capabilities,
+    settings = {
+      typescript = {
+        inlayHints = {
+          includeInlayParameterNameHints = "all",
+          includeInlayParameterNameHintsWhenArgumentMatchesName = false,
+          includeInlayFunctionParameterTypeHints = true,
+          includeInlayVariableTypeHints = true,
+          includeInlayPropertyDeclarationTypeHints = true,
+          includeInlayFunctionLikeReturnTypeHints = true,
+          includeInlayEnumMemberValueHints = true
+        },
+        preferences = {
+          importModuleSpecifierPreference = "non-relative", -- "@/*" style
+          includeCompletionsForModuleExports = true,
+          includeCompletionsWithInsertText = true
+        }
+      },
+      javascript = {
+        inlayHints = {
+          includeInlayParameterNameHints = "all",
+          includeInlayParameterNameHintsWhenArgumentMatchesName = false,
+          includeInlayFunctionParameterTypeHints = true,
+          includeInlayVariableTypeHints = true,
+          includeInlayPropertyDeclarationTypeHints = true,
+          includeInlayFunctionLikeReturnTypeHints = true,
+          includeInlayEnumMemberValueHints = true
+        },
+        preferences = {
+          importModuleSpecifierPreference = "non-relative",
+          includeCompletionsForModuleExports = true,
+          includeCompletionsWithInsertText = true
+        }
+      }
+    }
   })
 
   lspconfig.html.setup({

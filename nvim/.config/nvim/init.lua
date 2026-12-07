@@ -42,6 +42,26 @@ vim.opt.rtp:prepend(lazypath)
 
 -- Configure plugins
 require("lazy").setup({
+  -- {
+  --   "https://github.com/tpope/vim-dadbod"
+  -- },
+  {
+    'kristijanhusak/vim-dadbod-ui',
+    dependencies = {
+      { 'tpope/vim-dadbod', lazy = true },
+      { 'kristijanhusak/vim-dadbod-completion', ft = { 'sql', 'mysql', 'plsql' }, lazy = true }, -- Optional
+    },
+    cmd = {
+      'DBUI',
+      'DBUIToggle',
+      'DBUIAddConnection',
+      'DBUIFindBuffer',
+    },
+    init = function()
+      -- Your DBUI configuration
+      vim.g.db_ui_use_nerd_fonts = 1
+    end,
+  },
   {
     "norcalli/nvim-colorizer.lua",
     config = function()
@@ -318,6 +338,8 @@ require("lazy").setup({
         builtin.find_files({
           cwd = vim.fn.getcwd(),
           hidden = false,
+          git_ignore = true,
+          follow = true,
         })
       end, { desc = "Find files" })
 
@@ -395,6 +417,9 @@ require("lazy").setup({
       local luasnip = require("luasnip")
       require("luasnip.loaders.from_vscode").lazy_load()
 
+      -- Extend React filetypes to also use HTML snippets
+      luasnip.filetype_extend("javascriptreact", { "html" })
+      luasnip.filetype_extend("typescriptreact", { "html" })
       cmp.setup({
         snippet = {
           expand = function(args)

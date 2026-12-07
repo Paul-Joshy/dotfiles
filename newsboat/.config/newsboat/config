@@ -1,8 +1,8 @@
+# General settings
 #show-read-feeds no
 auto-reload yes
 
-external-url-viewer "urlscan -dc -r 'linkhandler {}'"
-
+# Keybindings
 bind-key j down
 bind-key k up
 bind-key j next articlelist
@@ -22,6 +22,7 @@ bind-key D pb-download
 bind-key U show-urls
 bind-key x pb-delete
 
+# Colors
 color listnormal cyan default
 color listfocus black yellow standout bold
 color listnormal_unread blue default
@@ -29,18 +30,19 @@ color listfocus_unread yellow default bold
 color info red black bold
 color article white default bold
 
+# Unified browser behavior via linkhandler
 browser linkhandler
-macro , open-in-browser
-macro t set browser "qndl" ; open-in-browser ; set browser linkhandler
-macro a set browser "tsp yt-dlp --embed-metadata -xic -f bestaudio/best --restrict-filenames" ; open-in-browser ; set browser linkhandler
-macro v set browser "setsid -f mpv" ; open-in-browser ; set browser linkhandler
-macro w set browser "lynx" ; open-in-browser ; set browser linkhandler
-macro d set browser "dmenuhandler" ; open-in-browser ; set browser linkhandler
-macro c set browser "echo %u | xclip -r -sel c" ; open-in-browser ; set browser linkhandler
-macro C set browser "youtube-viewer --comments=%u" ; open-in-browser ; set browser linkhandler
-macro p set browser "peertubetorrent %u 480" ; open-in-browser ; set browser linkhandler
-macro P set browser "peertubetorrent %u 1080" ; open-in-browser ; set browser linkhandler
 
+# Macro: open URL with mpv if video, else Firefox
+macro o set browser "linkhandler" ; open-in-browser
+macro e set browser "queue-download" ; open-in-browser
+macro m set browser "mpvhandler" ; open-in-browser ; set browser "linkhandler"
+
+
+# External URL viewer (used by 'open-in-browser')
+external-url-viewer "urlscan -dc -r 'linkhandler {}'"
+
+# Highlighting
 highlight all "---.*---" yellow
 highlight feedlist ".*(0/0))" black
 highlight article "(^Feed:.*|^Title:.*|^Author:.*)" cyan default bold
@@ -53,3 +55,4 @@ highlight article "\\[embedded flash: [0-9][0-9]*\\]" green default bold
 highlight article ":.*\\(link\\)$" cyan default
 highlight article ":.*\\(image\\)$" blue default
 highlight article ":.*\\(embedded flash\\)$" magenta default
+

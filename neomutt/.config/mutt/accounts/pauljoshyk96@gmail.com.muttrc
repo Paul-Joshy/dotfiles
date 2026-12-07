@@ -11,9 +11,9 @@ set mbox_type = Maildir
 set hostname = "gmail.com"
 source /usr/local/share/mutt-wizard/switch.muttrc
 set spool_file = "+INBOX"
-set postponed = "+Drafts"
-set trash = "+Trash"
-set record = "+Sent"
+set postponed = "+[Gmail]Drafts"
+set trash = "+[Gmail]Trash"
+set record = "+[Gmail]/Sent"
 
 macro index o "<shell-escape>mailsync pauljoshyk96@gmail.com<enter>" "sync pauljoshyk96@gmail.com"
-mailboxes "=Finance spam" "=INBOX" "=Mailspring/Snoozed" "=Sent" "=Stuff to unsubscribe" "=Substack" "=Work spam" "=[Gmail]/All Mail" "=[Gmail]/Drafts" "=[Gmail]/Important" "=[Gmail]/Sent Mail" "=[Gmail]/Spam" "=[Gmail]/Starred" "=[Gmail]/Trash" "=personal spam"
+mailboxes "=Finance spam" "=INBOX" "=Sent" "=Stuff to unsubscribe" "=Substack" "=Work spam" "=[Gmail]/All Mail" "=[Gmail]/Drafts" "=[Gmail]/Important" "=[Gmail]/Sent Mail" "=[Gmail]/Spam" "=[Gmail]/Starred" "=[Gmail]/Trash" "=personal spam" "=Job hunt"

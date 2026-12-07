@@ -88,6 +88,8 @@ export MANPAGER='less -R --use-color -Dd+r -Du+b'
 # Path
 export PATH="$HOME/.local/bin:$PATH"
 export PATH="$HOME/.cargo/bin:$PATH"
+export PATH="$HOME/bin:$PATH"
+
 
 # Colors for less
 export LESS_TERMCAP_mb=$'\E[1;31m'     # begin bold
@@ -149,16 +151,16 @@ source ~/.profile
 alias dwmconfig="cd $HOME/programs/dwm/ && nvim config.h"
 alias stconfig="cd $HOME/programs/st/ && nvim config.h"
 alias g="llm -m gemini-2.5-flash"
-alias em="devour emacsclient -c"
-alias doom="/home/paul/.emacs.d/bin/doom"
+alias em="devour emacsclient -nc"
+# alias doom="/home/paul/.emacs.d/bin/doom"
 
 alias bat="batcat"
-alias restartemacs="doom sync && killall emacs && emacs --daemon && em ~/.config/doom/"
+# alias restartemacs="doom sync && killall emacs && emacs --daemon && em ~/.config/doom/"
 
 export GOOGLE_API_KEY="AIzaSyBl0aHaNDqz-KxiidnwbmhPRXHVbwB8V2g"
 export TERM=xterm-256color
 export TERMINFO=/usr/share/terminfo
-alias m="mods -C"
+alias m="mods -C --no-cache"
 
 # ChatGPT asked me to put this
 # ✅ Force proper UTF-8 locale
@@ -194,7 +196,10 @@ alias x="devour xdg-open"
 alias walpaper="wal -i ~/Pictures/wallpaper"
 alias cursor="devour ./Downloads/Cursor-1.0.0-x86_64.AppImage"
 
-alias volume="pactl set-sink-volume alsa_output.pci-0000_00_1b.0.analog-stereo"
+# alias volume="pactl set-sink-volume alsa_output.pci-0000_00_1b.0.analog-stereo"
+vol() {
+  pactl set-sink-volume alsa_output.pci-0000_00_1b.0.analog-stereo $1%
+}
 
 # alias sl="sl | lolcat"
 # alias sl="./train"
@@ -212,5 +217,23 @@ nvm() {
 
 alias nm="neomutt"
 alias nb="newsboat"
+alias wiki="wikiman"
 
 eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+
+function nx(){
+  export NEOCITIES_API_KEY=$(pass show neocities-api)
+}
+
+alias xenable="xinput -list | fzf --multi | cut -f2 | cut -c 4- | xargs xinput enable"
+alias xdisable="xinput -list | fzf --multi | cut -f2 | cut -c 4- | xargs xinput disable"
+
+alias qd="queue-download"
+dl(){
+  yt-dlp -f "bv*+ba/best" --merge-output-format mp4 "$@"
+}
+
+# emacs
+export EMACS_USE_XDG=true
+# Auto-start or attach to tmux only if not already inside one
+# [ -z "$TMUX" ] && (tmux attach || tmux new)
